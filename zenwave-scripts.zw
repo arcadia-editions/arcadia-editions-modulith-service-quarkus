@@ -1,0 +1,76 @@
+@import("io.zenwave360.sdk:quarkus-backend-application:2.10.0-SNAPSHOT")
+@import("com.arcadiaeditions.modulith.application.arcadia-editions-modulith:service-all:0.10.3")
+config {
+
+    basePackage "com.arcadiaeditions"
+    layout.commonPackage "{{basePackage}}.common"
+    layout.entitiesCommonPackage "{{commonPackage}}.domain"
+    layout.domainEventsCommonPackage "{{commonPackage}}.domain.events"
+    layout.coreImplementationCommonPackage "{{commonPackage}}"
+    layout.coreImplementationMappersCommonPackage "{{commonPackage}}.mappers"
+    layout.infrastructureRepositoryCommonPackage "{{commonPackage}}"
+    layout.infrastructureEventsCommonPackage "{{commonPackage}}"
+    layout.adaptersWebCommonPackage "{{commonPackage}}"
+    layout.adaptersWebMappersCommonPackage "{{commonPackage}}.mappers"
+    layout.adaptersCommandsCommonPackage "{{commonPackage}}.commands"
+    layout.adaptersCommandsMappersCommonPackage "{{commonPackage}}.commands.mappers"
+    layout.adaptersEventsCommonPackage "{{commonPackage}}.events"
+    layout.adaptersEventsMappersCommonPackage "{{commonPackage}}.events.mappers"
+
+    useJMolecules true
+    implementEventListeners true
+    includeEmitEventsImplementation true
+
+    persistence jpa
+    databaseType postgresql
+    style imperative
+
+    plugins {
+        /** Generates a Backend Application from the ZDL model. (Headless Core) */
+        BackendApplicationDefaultPlugin {
+            templates "new io.zenwave360.sdk.plugins.quarkus.BackendApplicationQuarkusTemplates"
+            haltOnFailFormatting false
+            zdlFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/catalog-inventory-domain-model.zdl"
+        }
+        BackendApplicationDefaultPlugin {
+            templates "new io.zenwave360.sdk.plugins.quarkus.BackendApplicationQuarkusTemplates"
+            haltOnFailFormatting false
+            zdlFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/catalog-products-domain-model.zdl"
+        }
+        BackendApplicationDefaultPlugin {
+            templates "new io.zenwave360.sdk.plugins.quarkus.BackendApplicationQuarkusTemplates"
+            haltOnFailFormatting false
+            zdlFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/fulfillment-shipping-domain-model.zdl"
+        }
+        BackendApplicationDefaultPlugin {
+            templates "new io.zenwave360.sdk.plugins.quarkus.BackendApplicationQuarkusTemplates"
+            haltOnFailFormatting false
+            zdlFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/notifications-consumer-domain-model.zdl"
+        }
+        BackendApplicationDefaultPlugin {
+            templates "new io.zenwave360.sdk.plugins.quarkus.BackendApplicationQuarkusTemplates"
+            haltOnFailFormatting false
+            zdlFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/orders-checkout-domain-model.zdl"
+        }
+        BackendApplicationDefaultPlugin {
+            templates "new io.zenwave360.sdk.plugins.quarkus.BackendApplicationQuarkusTemplates"
+            haltOnFailFormatting false
+            zdlFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/payments-processing-domain-model.zdl"
+        }
+
+        /** Generates JAX-RS resources from the OpenAPI specification (Web Adapters). */
+        OpenAPIControllersPlugin {
+            templates "new io.zenwave360.sdk.plugins.quarkus.OpenAPIControllersQuarkusTemplates"
+            zdlFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/orders-checkout-domain-model.zdl"
+            openapiFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/orders-checkout-openapi.yml"
+            openApiModelNameSuffix DTO
+        }
+        /** Generates RestAssured @QuarkusTest HTTP tests from the OpenAPI specification. */
+        SpringWebTestClientPlugin {
+            templates "new io.zenwave360.sdk.plugins.quarkus.QuarkusHttpTestTemplates"
+            zdlFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/orders-checkout-domain-model.zdl"
+            openapiFile "classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/orders-checkout-openapi.yml"
+            openApiModelNameSuffix DTO
+        }
+    }
+}
