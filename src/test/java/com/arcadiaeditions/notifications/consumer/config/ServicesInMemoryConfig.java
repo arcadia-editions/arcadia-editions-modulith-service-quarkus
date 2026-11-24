@@ -1,0 +1,44 @@
+package com.arcadiaeditions.notifications.consumer.config;
+
+import com.arcadiaeditions.config.TestDataLoader;
+import com.arcadiaeditions.notifications.consumer.domain.*;
+import com.arcadiaeditions.notifications.consumer.events.*;
+import com.arcadiaeditions.notifications.consumer.service.*;
+import com.arcadiaeditions.notifications.consumer.service.impl.*;
+import com.arcadiaeditions.notifications.consumer.service.impl.mappers.*;
+import java.util.List;
+import org.mapstruct.factory.Mappers;
+
+/**
+ * In-memory services. Constructed the same way the CDI beans are, without a container.
+ */
+public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
+
+    private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
+    protected final NotificationsConsumerService notificationsConsumerService = new NotificationsConsumerServiceImpl(
+            notificationRepository(),
+            Mappers.getMapper(NotificationsConsumerServiceMapper.class),
+            eventPublisher,
+            Mappers.getMapper(EventsMapper.class));
+
+    public NotificationsConsumerService notificationsConsumerService() {
+        return notificationsConsumerService;
+    }
+
+    static List<Notification> _notifications;
+
+    public void reloadTestData() {
+
+        var testDataLoader = new TestDataLoader(List.of(Notification.class));
+        var notifications = _notifications != null
+                ? _notifications
+                : testDataLoader.loadCollectionTestDataAsObjects(Notification.class);
+        notificationRepository().deleteAll();
+        notificationRepository().saveAll(notifications);
+        eventPublisher.getEvents().clear();
+    }
+
+    public InMemoryEventPublisher eventPublisher() {
+        return eventPublisher;
+    }
+}

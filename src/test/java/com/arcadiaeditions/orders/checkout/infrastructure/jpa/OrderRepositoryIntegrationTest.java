@@ -1,0 +1,112 @@
+package com.arcadiaeditions.orders.checkout.infrastructure.jpa;
+
+import com.arcadiaeditions.common.BaseRepositoryIntegrationTest;
+import com.arcadiaeditions.orders.checkout.core.domain.*;
+import com.arcadiaeditions.orders.checkout.core.outbound.jpa.OrderRepository;
+import io.quarkus.test.TestTransaction;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+@QuarkusTest
+@TestTransaction
+public class OrderRepositoryIntegrationTest extends BaseRepositoryIntegrationTest {
+
+    @Inject
+    EntityManager entityManager;
+
+    @Inject
+    OrderRepository orderRepository;
+
+    @Test
+    void findAllTest() {
+        var results = orderRepository.findAll();
+        Assertions.assertFalse(results.isEmpty());
+    }
+
+    @Test
+    void findByIdTest() {
+        var id = 1L;
+        var order = orderRepository.findById(id);
+        if (order == null) {
+            throw new java.util.NoSuchElementException("Order not found with id: " + id);
+        }
+        Assertions.assertNotNull(order.getId());
+        Assertions.assertNotNull(order.getVersion());
+    }
+
+    @Test
+    void saveTest() {
+        var order = new Order();
+        order.setOrderId("");
+        order.setStatus(OrderStatus.values()[0]);
+        order.setCustomerId("");
+        order.setCustomerEmail("");
+        order.setPaymentMethodId("");
+        order.setItems(List.of(new OrderItem()));
+        order.setShippingAddress(new ShippingAddress());
+        order.setTotalAmount(BigDecimal.valueOf(0));
+        order.setCurrency("");
+        order.setCreatedAt(Instant.now());
+        order.setConfirmedAt(Instant.now());
+        order.setCancelledAt(Instant.now());
+        order.setCancellationReason("");
+
+        var created = orderRepository.save(order);
+
+        entityManager.flush();
+        entityManager.refresh(created);
+        Assertions.assertNotNull(created.getId());
+        Assertions.assertNotNull(created.getVersion());
+    }
+
+    @Test
+    void updateTest() {
+        var id = 1L;
+        var order = orderRepository.findById(id);
+        if (order == null) {
+            throw new java.util.NoSuchElementException("Order not found with id: " + id);
+        }
+        order.setOrderId("");
+        order.setStatus(OrderStatus.values()[0]);
+        order.setCustomerId("");
+        order.setCustomerEmail("");
+        order.setPaymentMethodId("");
+        order.setItems(List.of(new OrderItem()));
+        order.setShippingAddress(new ShippingAddress());
+        order.setTotalAmount(BigDecimal.valueOf(0));
+        order.setCurrency("");
+        order.setCreatedAt(Instant.now());
+        order.setConfirmedAt(Instant.now());
+        order.setCancelledAt(Instant.now());
+        order.setCancellationReason("");
+
+        var updated = orderRepository.save(order);
+        Assertions.assertEquals("", updated.getOrderId());
+        Assertions.assertEquals(OrderStatus.values()[0], updated.getStatus());
+        Assertions.assertEquals("", updated.getCustomerId());
+        Assertions.assertEquals("", updated.getCustomerEmail());
+        Assertions.assertEquals("", updated.getPaymentMethodId());
+        Assertions.assertEquals(List.of(new OrderItem()), updated.getItems());
+        Assertions.assertEquals(new ShippingAddress(), updated.getShippingAddress());
+        Assertions.assertEquals(BigDecimal.valueOf(0), updated.getTotalAmount());
+        Assertions.assertEquals("", updated.getCurrency());
+        Assertions.assertEquals(Instant.now(), updated.getCreatedAt());
+        Assertions.assertEquals(Instant.now(), updated.getConfirmedAt());
+        Assertions.assertEquals(Instant.now(), updated.getCancelledAt());
+        Assertions.assertEquals("", updated.getCancellationReason());
+    }
+
+    @Test
+    void deleteTest() {
+        var id = 1L;
+        orderRepository.deleteById(id);
+        var notFound = orderRepository.findById(id);
+        Assertions.assertNull(notFound);
+    }
+}

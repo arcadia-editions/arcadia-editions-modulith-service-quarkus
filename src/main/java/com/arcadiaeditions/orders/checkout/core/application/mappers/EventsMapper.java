@@ -1,0 +1,20 @@
+package com.arcadiaeditions.orders.checkout.core.application.mappers;
+
+import com.arcadiaeditions.common.mappers.BaseMapper;
+import com.arcadiaeditions.orders.checkout.core.domain.*;
+import com.arcadiaeditions.orders.checkout.core.inbound.dtos.*;
+import org.mapstruct.Mapper;
+
+@Mapper(componentModel = "cdi", uses = BaseMapper.class)
+public interface EventsMapper {
+    com.arcadiaeditions.orders.checkout.core.domain.events.OrderCreated asOrderCreated(Order order);
+
+    com.arcadiaeditions.orders.checkout.core.domain.events.OrderConfirmed asOrderConfirmed(Order order);
+
+    com.arcadiaeditions.orders.checkout.core.domain.events.OrderConfirmationRejected asOrderConfirmationRejected(
+            Order order);
+
+    com.arcadiaeditions.orders.checkout.core.domain.events.OrderCancelled asOrderCancelled(Order order);
+
+    com.arcadiaeditions.orders.checkout.core.domain.events.StockUnavailable asStockUnavailable(Order order);
+}

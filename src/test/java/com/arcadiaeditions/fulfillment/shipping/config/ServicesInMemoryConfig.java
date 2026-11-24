@@ -1,0 +1,44 @@
+package com.arcadiaeditions.fulfillment.shipping.config;
+
+import com.arcadiaeditions.config.TestDataLoader;
+import com.arcadiaeditions.fulfillment.shipping.*;
+import com.arcadiaeditions.fulfillment.shipping.domain.*;
+import com.arcadiaeditions.fulfillment.shipping.events.*;
+import com.arcadiaeditions.fulfillment.shipping.mappers.*;
+import java.util.List;
+import org.mapstruct.factory.Mappers;
+
+/**
+ * In-memory services. Constructed the same way the CDI beans are, without a container.
+ */
+public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
+
+    private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
+    protected final FulfillmentShippingService fulfillmentShippingService = new FulfillmentShippingServiceImpl(
+            fulfillmentRepository(),
+            Mappers.getMapper(FulfillmentShippingServiceMapper.class),
+            eventPublisher,
+            Mappers.getMapper(EventsMapper.class));
+
+    public FulfillmentShippingService fulfillmentShippingService() {
+        return fulfillmentShippingService;
+    }
+
+    static List<Fulfillment> _fulfillments;
+
+    public void reloadTestData() {
+
+        var testDataLoader =
+                new TestDataLoader(List.of(Fulfillment.class, ShippingAddress.class, FulfillmentItem.class));
+        var fulfillments = _fulfillments != null
+                ? _fulfillments
+                : testDataLoader.loadCollectionTestDataAsObjects(Fulfillment.class);
+        fulfillmentRepository().deleteAll();
+        fulfillmentRepository().saveAll(fulfillments);
+        eventPublisher.getEvents().clear();
+    }
+
+    public InMemoryEventPublisher eventPublisher() {
+        return eventPublisher;
+    }
+}
