@@ -18,14 +18,12 @@ Prod profile: Flyway `migrate-at-start`, Hibernate `validate`. Reads `DB_URL`, `
 
 ## Generate
 
-Models: `com.arcadiaeditions.modulith.application.arcadia-editions-modulith:service-all` (from `arcadia-editions-modulith-api`). Plugins and options: [zenwave-scripts.zw](zenwave-scripts.zw). From the CLI (`mvn install` zenwave-quarkus first). Jars go on the JVM classpath with `jbang --cp`: `zw -d` loads them in a child classloader that the `templates "new ..."` option does not see (zenwave-sdk 2.10.0-SNAPSHOT).
+Models: `com.arcadiaeditions.modulith.application.arcadia-editions-modulith:service-all` (from `arcadia-editions-modulith-api`). Plugins and options: [zenwave-scripts.zw](zenwave-scripts.zw). From the CLI (`mvn install` zenwave-quarkus first):
 
 ```bash
-M=~/.m2/repository
-J1=$M/io/zenwave360/sdk/quarkus-backend-application/2.10.0-SNAPSHOT/quarkus-backend-application-2.10.0-SNAPSHOT.jar
-J2=$M/com/arcadiaeditions/modulith/application/arcadia-editions-modulith/service-all/0.10.3/service-all-0.10.3.jar
+DEPS=io.zenwave360.sdk:quarkus-backend-application:2.10.0-SNAPSHOT,com.arcadiaeditions.modulith.application.arcadia-editions-modulith:service-all:0.10.3
 CP=classpath:/com/arcadiaeditions/modulith/application/arcadia-editions-modulith
-jbang --cp $J1 --cp $J2 zw -p BackendApplicationDefaultPlugin targetFolder=.   "templates=new io.zenwave360.sdk.plugins.quarkus.BackendApplicationQuarkusTemplates"   zdlFile=$CP/orders-checkout-domain-model.zdl   basePackage=com.arcadiaeditions 'layout.commonPackage={{basePackage}}.common' ...  # + every config option of zenwave-scripts.zw
+jbang zw -p BackendApplicationDefaultPlugin --deps $DEPS   "templates=new io.zenwave360.sdk.plugins.quarkus.BackendApplicationQuarkusTemplates"   zdlFile=$CP/orders-checkout-domain-model.zdl   basePackage=com.arcadiaeditions 'layout.commonPackage={{basePackage}}.common' ...  # + every config option of zenwave-scripts.zw
 ```
 
 One call per plugin block of `zenwave-scripts.zw`. Existing files are kept; `-f` overwrites.
