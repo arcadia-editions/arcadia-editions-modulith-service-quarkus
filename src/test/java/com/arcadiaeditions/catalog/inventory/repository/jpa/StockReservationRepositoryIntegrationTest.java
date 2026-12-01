@@ -36,6 +36,19 @@ public class StockReservationRepositoryIntegrationTest extends BaseRepositoryInt
     }
 
     @Test
+    void findByStatusAndExpiresAtLessThanEqualTest() {
+        // fixtures: only ORD-027 (09:55:27) and ORD-028 (09:55:28) are RESERVED past the test now 10:00:00
+        var now = Instant.parse("2026-10-14T10:00:00Z");
+        var found = stockReservationRepository.findByStatusAndExpiresAtLessThanEqual(ReservationStatus.RESERVED, now);
+        Assertions.assertEquals(List.of("ORD-027", "ORD-028"), found.stream().map(StockReservation::getOrderId).toList());
+        Assertions.assertTrue(found.stream().allMatch(r -> r.getStatus() == ReservationStatus.RESERVED));
+        // the bound is inclusive: a deadline equal to now is due
+        var atDeadline = stockReservationRepository.findByStatusAndExpiresAtLessThanEqual(
+                ReservationStatus.RESERVED, Instant.parse("2026-10-14T09:55:27Z"));
+        Assertions.assertEquals(List.of("ORD-027"), atDeadline.stream().map(StockReservation::getOrderId).toList());
+    }
+
+    @Test
     void findByIdTest() {
         var id = 1L;
         var stockReservation = stockReservationRepository.findById(id);

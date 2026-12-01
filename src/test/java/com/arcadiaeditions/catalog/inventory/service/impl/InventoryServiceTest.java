@@ -446,6 +446,19 @@ public class InventoryServiceTest {
         org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
     }
 
+    @Test
+    void findByStatusAndExpiresAtLessThanEqualInMemoryTest() {
+        // in-memory twin of the finder the ReservationExpired timer polls: RESERVED, expiresAt <= now (inclusive)
+        var now = context.clock().instant();
+        var due = stockReservationRepository.findByStatusAndExpiresAtLessThanEqual(ReservationStatus.RESERVED, now);
+        org.junit.jupiter.api.Assertions.assertEquals(
+                java.util.List.of("ORD-027", "ORD-028"), due.stream().map(StockReservation::getOrderId).toList());
+        var atDeadline = stockReservationRepository.findByStatusAndExpiresAtLessThanEqual(
+                ReservationStatus.RESERVED, Instant.parse("2026-10-14T09:55:27Z"));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                java.util.List.of("ORD-027"), atDeadline.stream().map(StockReservation::getOrderId).toList());
+    }
+
     private java.util.List<StockReservation> reservationsOf(String orderId) {
         return stockReservationRepository.findAll().stream()
                 .filter(r -> orderId.equals(r.getOrderId()))

@@ -12,6 +12,8 @@ public interface FlowProperties {
 
     Reservation reservation();
 
+    Timers timers();
+
     interface Payments {
 
         @WithDefault("3")
@@ -38,5 +40,16 @@ public interface FlowProperties {
     interface Reservation {
         @WithDefault("PT10M")
         Duration window();
+    }
+
+    /** Polling timers (quarkus-scheduler {@code every}): a duration such as {@code 30s}, or {@code off}. */
+    interface Timers {
+
+        ReservationExpired reservationExpired();
+
+        interface ReservationExpired {
+            @WithDefault("30s")
+            String every();
+        }
     }
 }
