@@ -330,10 +330,11 @@ review: [ ]
       tests: InventoryServiceTest
       done: grok grok-4.7
       blocked by: T-22
-- [/] T-41 bounded AFK Flow test orderCancelled by void refused (pm_void_fail, postal 00000): Payment VOID_FAILED, Order CANCELLED with PAYMENT_VOID_FAILED, cancellation message mentions the hold
+- [x] T-41 bounded AFK Flow test orderCancelled by void refused (pm_void_fail, postal 00000): Payment VOID_FAILED, Order CANCELLED with PAYMENT_VOID_FAILED, cancellation message mentions the hold
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:236-266, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:322-334
       test data: data.sql SKU-005
       tests: PlaceOrderFlowTest
+      done: claude-sonnet sonnet
       blocked by: T-36, T-39, T-40
 
 ## S9 orderCancelled by reservation expired
@@ -404,7 +405,7 @@ review: [ ]
       tests: OrdersCheckoutApiIntegrationTest
       done: claude-sonnet sonnet
       blocked by: T-04
-- [ ] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems
+- [ ] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems; PaymentsProcessingServiceImpl voidPayment formatting (payment =paymentRepository)
       tests: OrdersCheckoutApiIntegrationTest, OrdersCheckoutServiceTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S2.md (standards)
 - [x] T-59 mechanical AFK cancelOrderConfirmedMovesToCancelledTest uses a CONFIRMED fixture (ORD-017 or ORD-004), so the CONFIRMED -> CANCELLED transition is proved (ORD-003 is CREATED)
@@ -421,15 +422,16 @@ review: [ ]
       tests: InventoryServiceTest, NotificationsConsumerServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (NOTES standards)
       done: grok grok-4.7
-- [ ] T-62 bounded AFK S4 review: the retry flow test asserts PaymentProviderProbe.statusDuringAuthorize is AUTHORIZATION_REQUESTED (proves the commit before the provider call on a real transaction); PaymentRetryBackoff logs a scheduled task that throws; the backoff no-block assertion tolerates CI timing (no < 100 ms); PlaceOrderFlowTest javadoc lists every end covered; the retries-exhausted test counts 3 PaymentFailed and 1 PaymentRetryExhausted and checks the ORDER_CANCELLED notification SENT with sentAt (review-S5 notes); the fulfillment-failure test asserts cancelFulfillment stayed a no-op (cancelledAt null, no FulfillmentCancelled) (review-S6 note); the capture-failure test awaits FulfillmentCancelled (race: sibling async listeners of OrderCancelled), asserts the ORD-024 end shape (Payment failureReason capture_rejected and voidedAt, Fulfillment cancelledAt and cancellationReason PAYMENT_VOIDED, PaymentCaptureFailed reason) and no PaymentCaptured or OrderConfirmationSent for the order (review-S7 SHOULD FIX and note)
+- [/] T-62 bounded AFK S4 review: the retry flow test asserts PaymentProviderProbe.statusDuringAuthorize is AUTHORIZATION_REQUESTED (proves the commit before the provider call on a real transaction); PaymentRetryBackoff logs a scheduled task that throws; the backoff no-block assertion tolerates CI timing (no < 100 ms); PlaceOrderFlowTest javadoc lists every end covered; the retries-exhausted test counts 3 PaymentFailed and 1 PaymentRetryExhausted and checks the ORDER_CANCELLED notification SENT with sentAt (review-S5 notes); the fulfillment-failure test asserts cancelFulfillment stayed a no-op (cancelledAt null, no FulfillmentCancelled) (review-S6 note); the capture-failure test awaits FulfillmentCancelled (race: sibling async listeners of OrderCancelled), asserts the ORD-024 end shape (Payment failureReason capture_rejected and voidedAt, Fulfillment cancelledAt and cancellationReason PAYMENT_VOIDED, PaymentCaptureFailed reason) and no PaymentCaptured or OrderConfirmationSent for the order (review-S7 SHOULD FIX and note)
       tests: PlaceOrderFlowTest, PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S4.md (SHOULD FIX T-28, NOTES)
       blocked by: T-31, T-38, T-41
-- [/] T-63 bounded AFK voidPayment voided branch keeps the void reason: failureReason = input.reason (as the VOID_FAILED branch and the approved fixtures ORD-016/017/019 do); tests use a real reason (carrier_unavailable) and assert failureReason; the no-op test proves no provider call (count calls as the capture tests do)
+- [x] T-63 bounded AFK voidPayment voided branch keeps the void reason: failureReason = input.reason (as the VOID_FAILED branch and the approved fixtures ORD-016/017/019 do); tests use a real reason (carrier_unavailable) and assert failureReason; the no-op test proves no provider call (count calls as the capture tests do)
       model: ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:160-164
       test data: data.sql ORD-016, ORD-007
       tests: PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S6.md (SHOULD FIX T-33)
+      done: claude-sonnet sonnet
 - [ ] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-114, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-158
       tests: ModuleBoundariesTest
