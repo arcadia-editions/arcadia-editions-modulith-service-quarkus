@@ -1,5 +1,6 @@
 package com.arcadiaeditions.fulfillment.shipping;
 
+import com.arcadiaeditions.common.BusinessIds;
 import com.arcadiaeditions.fulfillment.shipping.domain.*;
 import com.arcadiaeditions.fulfillment.shipping.domain.events.*;
 import com.arcadiaeditions.fulfillment.shipping.dtos.*;
@@ -27,6 +28,9 @@ public class FulfillmentShippingServiceImpl implements FulfillmentShippingServic
     private final EventPublisher eventPublisher;
     private final EventsMapper eventsMapper;
 
+    private final FulfillmentDecision fulfillmentDecision;
+    private final Clock clock;
+
     private final Logger log = LoggerFactory.getLogger(getClass());
 
     @Inject
@@ -34,7 +38,9 @@ public class FulfillmentShippingServiceImpl implements FulfillmentShippingServic
             FulfillmentRepository fulfillmentRepository,
             FulfillmentShippingServiceMapper fulfillmentShippingServiceMapper,
             EventPublisher eventPublisher,
-            EventsMapper eventsMapper) {
+            EventsMapper eventsMapper,
+            FulfillmentDecision fulfillmentDecision,
+            Clock clock) {
 
         this.fulfillmentRepository = fulfillmentRepository;
 
@@ -42,6 +48,8 @@ public class FulfillmentShippingServiceImpl implements FulfillmentShippingServic
 
         this.eventPublisher = eventPublisher;
         this.eventsMapper = eventsMapper;
+        this.fulfillmentDecision = fulfillmentDecision;
+        this.clock = clock;
     }
 
     @Override
@@ -49,11 +57,38 @@ public class FulfillmentShippingServiceImpl implements FulfillmentShippingServic
 
         log.debug("Request scheduleFulfillment: {}", input);
 
+        // one Fulfillment per order: OrderConfirmed redelivered changes nothing and emits nothing
+        var existing = fulfillmentRepository.findByOrderId(input.getOrderId());
+        if (existing.isPresent()) {
+            log.debug(
+                    "scheduleFulfillment: fulfillment of order {} already {}",
+                    input.getOrderId(),
+                    existing.get().getStatus());
+            return existing.get();
+        }
+
         var fulfillment = fulfillmentShippingServiceMapper.update(new Fulfillment(), input);
-        // TODO: implement this method
-        // emit events
+        fulfillment.setFulfillmentId(BusinessIds.fulfillment());
+
+        var shippingAddress = input.getShippingAddress();
+        var result = fulfillmentDecision.decide(new FulfillmentDecision.DecisionRequest(
+                input.getOrderId(),
+                shippingAddress != null ? shippingAddress.getPostalCode() : null,
+                shippingAddress != null ? shippingAddress.getCountry() : null,
+                input.getItems().stream()
+                        .map(item -> new FulfillmentDecision.Item(item.getSku(), item.getQuantity()))
+                        .toList()));
+
+        if (!result.scheduled()) {
+            // failed branch (FAILED, failureReason, emit FulfillmentFailed): board task T-32
+            throw new UnsupportedOperationException(
+                    "scheduleFulfillment failed branch not implemented yet (T-32): " + result.reason());
+        }
+
+        fulfillment.setStatus(FulfillmentStatus.SCHEDULED);
+        fulfillment.setScheduledAt(Instant.now(clock));
+        fulfillment = fulfillmentRepository.save(fulfillment);
         eventPublisher.onFulfillmentScheduled(eventsMapper.asFulfillmentScheduled(fulfillment));
-        eventPublisher.onFulfillmentFailed(eventsMapper.asFulfillmentFailed(fulfillment));
         return fulfillment;
     }
 

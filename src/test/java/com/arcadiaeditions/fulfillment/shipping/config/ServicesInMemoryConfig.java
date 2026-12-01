@@ -21,14 +21,22 @@ public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
     }
 
     private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
+    private final FulfillmentDecision fulfillmentDecision =
+            new com.arcadiaeditions.fulfillment.shipping.provider.StandInFulfillmentDecision();
     protected final FulfillmentShippingService fulfillmentShippingService = new FulfillmentShippingServiceImpl(
             fulfillmentRepository(),
             Mappers.getMapper(FulfillmentShippingServiceMapper.class),
             eventPublisher,
-            Mappers.getMapper(EventsMapper.class));
+            Mappers.getMapper(EventsMapper.class),
+            fulfillmentDecision,
+            clock);
 
     public FulfillmentShippingService fulfillmentShippingService() {
         return fulfillmentShippingService;
+    }
+
+    public FulfillmentDecision fulfillmentDecision() {
+        return fulfillmentDecision;
     }
 
     static List<Fulfillment> _fulfillments;

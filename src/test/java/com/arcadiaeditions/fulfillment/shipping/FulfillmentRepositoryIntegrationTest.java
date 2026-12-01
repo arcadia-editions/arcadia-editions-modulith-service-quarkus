@@ -39,6 +39,15 @@ public class FulfillmentRepositoryIntegrationTest extends BaseRepositoryIntegrat
     }
 
     @Test
+    void findByOrderIdTest() {
+        // data.sql: FUL-001 for ORD-001; ORD-004 has no Fulfillment yet
+        var found = fulfillmentRepository.findByOrderId("ORD-001");
+        Assertions.assertTrue(found.isPresent());
+        Assertions.assertEquals("FUL-001", found.get().getFulfillmentId());
+        Assertions.assertTrue(fulfillmentRepository.findByOrderId("ORD-004").isEmpty());
+    }
+
+    @Test
     void saveTest() {
         var fulfillment = new Fulfillment();
         fulfillment.setFulfillmentId("");
