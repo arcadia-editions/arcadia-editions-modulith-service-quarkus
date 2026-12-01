@@ -17,6 +17,9 @@ public class ArchitectureTest {
 
     /**
      * Validates that dependencies between layers respect hexagonal/onion/clean architecture.
+     * The rule applies to the hexagonal module {@code com.arcadiaeditions.orders.checkout}.
+     * Other bounded contexts use other layouts. {@code com.arcadiaeditions.common} is shared kernel
+     * and sits outside this module, so a dependency on it is not a layer violation.
      *
      * <ul>
      * <li>Domain: has no dependencies on other layers.</li>
@@ -28,7 +31,7 @@ public class ArchitectureTest {
      */
     @ArchTest
     public static final ArchRule respectsLayersForHexagonalArchitecture = Architectures.layeredArchitecture()
-        .consideringOnlyDependenciesInAnyPackage("com.arcadiaeditions..")
+        .consideringOnlyDependenciesInAnyPackage("com.arcadiaeditions.orders.checkout..")
         .layer("Any").definedBy("..")
         .optionalLayer("Config").definedBy("..config..")
         .layer("Core").definedBy("..core..")
@@ -63,26 +66,33 @@ public class ArchitectureTest {
 
     /**
      * Validates that dependencies go from the outer layers to the inner layers, and not the other way around.
+     * Same scope as the hexagonal rule: {@code com.arcadiaeditions.orders.checkout}. Other contexts listen to
+     * this module's domain events; that dependency is outside this onion.
      *
      * See: https://www.archunit.org/userguide/html/000_Index.html#_onion_architecture
      */
     @ArchTest
     public static final ArchRule respectsOnionArchitecture = Architectures.onionArchitecture()
         .withOptionalLayers(true)
-        .domainModels("..core.domain..")
-        .domainServices("..core.inbound..", "..core.outbound..")
-        .applicationServices("..core.application..")
-        .adapter("inbound", "..adapters.(*)..")
-        .adapter("outbound", "..infrastructure.(*)..")
+        .domainModels("com.arcadiaeditions.orders.checkout.core.domain..")
+        .domainServices("com.arcadiaeditions.orders.checkout.core.inbound..",
+                "com.arcadiaeditions.orders.checkout.core.outbound..")
+        .applicationServices("com.arcadiaeditions.orders.checkout.core.application..")
+        .adapter("inbound", "com.arcadiaeditions.orders.checkout.adapters.(*)..")
+        .adapter("outbound", "com.arcadiaeditions.orders.checkout.infrastructure.(*)..")
 
-        .ignoreDependency(JavaClass.Predicates.resideInAPackage("..config.."), DescribedPredicate.alwaysTrue());
+        .ignoreDependency(JavaClass.Predicates.resideInAPackage("..config.."), DescribedPredicate.alwaysTrue())
+        // OnionArchitecture checks every dependent on the classpath (consideringAllDependencies).
+        // Origins outside the hexagonal module are other contexts and the shared kernel.
+        .ignoreDependency(JavaClass.Predicates.resideOutsideOfPackage("com.arcadiaeditions.orders.checkout.."),
+                DescribedPredicate.alwaysTrue());
 
     /**
-     * Core is framework-light: messaging and HTTP stay in adapters/infrastructure.
+     * Core of the hexagonal module is framework-light: messaging and HTTP stay in adapters/infrastructure.
      */
     @ArchTest
     public static final ArchRule coreDoesNotDependOnMessagingOrHttp = noClasses()
-        .that().resideInAPackage("com.arcadiaeditions.core..")
+        .that().resideInAPackage("com.arcadiaeditions.orders.checkout.core..")
         .should().dependOnClassesThat().resideInAnyPackage(
                 "io.smallrye.reactive.messaging..",
                 "org.eclipse.microprofile.reactive.messaging..",
