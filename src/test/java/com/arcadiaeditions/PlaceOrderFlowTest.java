@@ -31,6 +31,7 @@ import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptureFailed
 import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptured;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentFailed;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentRetried;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentRetryExhausted;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentVoidFailed;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentVoided;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -63,9 +64,10 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.Test;
 
 /**
- * PlaceOrderFlow (place-order-flow.zfl:336-345), ends covered: completed (OrderConfirmationSent), stockGone
- * (StockUnavailableNotificationSent, SKU sold out) and orderCancelled by decline (OrderCancelledNotificationSent,
- * reason PAYMENT_DECLINED). POST start-checkout follows the in-process events (completed: OrderCreated,
+ * PlaceOrderFlow (place-order-flow.zfl:336-345), ends covered: completed (OrderConfirmationSent, also after one
+ * failed authorization and a retry), stockGone (StockUnavailableNotificationSent, SKU sold out) and orderCancelled
+ * (OrderCancelledNotificationSent) by decline (PAYMENT_DECLINED), fulfillment failure (PAYMENT_VOIDED), void refused
+ * (PAYMENT_VOID_FAILED), capture failure (PAYMENT_VOIDED) and retries exhausted (PAYMENT_RETRY_EXHAUSTED). POST start-checkout follows the in-process events (completed: OrderCreated,
  * PaymentAuthorized, OrderConfirmed, FulfillmentScheduled, PaymentCaptured) to the end event.
  * Listeners run asynchronously after commit (board T-05): repository state is read with Awaitility, each read in its
  * own transaction. Not transactional: every step commits.
@@ -163,6 +165,8 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         static final Map<String, PaymentAuthorized> paymentAuthorized = new ConcurrentHashMap<>();
         static final Map<String, java.util.List<PaymentFailed>> paymentFailed = new ConcurrentHashMap<>();
         static final Map<String, java.util.List<PaymentRetried>> paymentRetried = new ConcurrentHashMap<>();
+        static final Map<String, java.util.List<PaymentRetryExhausted>> paymentRetryExhausted =
+                new ConcurrentHashMap<>();
         static final Map<String, PaymentCaptured> paymentCaptured = new ConcurrentHashMap<>();
         static final Map<String, OrderConfirmationSent> orderConfirmationSent = new ConcurrentHashMap<>();
 
@@ -185,6 +189,12 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentRetried event) {
             paymentRetried
+                    .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentRetryExhausted event) {
+            paymentRetryExhausted
                     .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
                     .add(event);
         }
@@ -434,11 +444,14 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         var released = EventsRecorder.stockReleased.get(orderId);
         assertNotNull(released, "StockReleased");
         assertEquals(StockReleaseReason.PAYMENT_VOIDED, released.getReason());
+        assertNull(EventsRecorder.fulfillmentCancelled.get(orderId), "no FulfillmentCancelled");
 
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
             var fulfillment = fulfillmentRepository.findByOrderId(orderId).orElseThrow();
             assertEquals(FulfillmentStatus.FAILED, fulfillment.getStatus());
             assertEquals("carrier_unavailable", fulfillment.getFailureReason());
+            // cancelFulfillment (OrderCancelled) stayed a no-op on a FAILED fulfillment
+            assertNull(fulfillment.getCancelledAt());
 
             var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
             assertEquals(PaymentStatus.VOIDED, payment.getStatus());
@@ -530,19 +543,27 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         assertEquals("PAYMENT_VOIDED", sent.getReason());
         assertNotNull(sent.getSentAt());
 
-        assertTrue(EventsRecorder.paymentCaptureFailed.containsKey(orderId), "PaymentCaptureFailed");
-        assertTrue(EventsRecorder.paymentVoided.containsKey(orderId), "PaymentVoided");
-        assertTrue(EventsRecorder.fulfillmentCancelled.containsKey(orderId), "FulfillmentCancelled");
+        // sibling async listeners of OrderCancelled (void, cancel fulfillment, release stock) finish in any order
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            assertTrue(EventsRecorder.paymentCaptureFailed.containsKey(orderId), "PaymentCaptureFailed");
+            assertTrue(EventsRecorder.paymentVoided.containsKey(orderId), "PaymentVoided");
+            assertTrue(EventsRecorder.fulfillmentCancelled.containsKey(orderId), "FulfillmentCancelled");
+            assertTrue(EventsRecorder.stockReleased.containsKey(orderId), "StockReleased");
+        });
+        assertEquals("capture_rejected", EventsRecorder.paymentCaptureFailed.get(orderId).getReason());
         var released = EventsRecorder.stockReleased.get(orderId);
-        assertNotNull(released, "StockReleased");
         assertEquals(StockReleaseReason.PAYMENT_VOIDED, released.getReason());
 
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
             var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
             assertEquals(PaymentStatus.VOIDED, payment.getStatus());
+            assertEquals("capture_rejected", payment.getFailureReason());
+            assertNotNull(payment.getVoidedAt());
 
             var fulfillment = fulfillmentRepository.findByOrderId(orderId).orElseThrow();
             assertEquals(FulfillmentStatus.CANCELLED, fulfillment.getStatus());
+            assertNotNull(fulfillment.getCancelledAt());
+            assertEquals("PAYMENT_VOIDED", fulfillment.getCancellationReason());
 
             var reservations = stockReservationRepository.findByOrderId(orderId);
             assertEquals(1, reservations.size());
@@ -559,6 +580,9 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             return null;
         }));
         assertEquals(before, counters("SKU-002"));
+        // the end is a cancellation: the order was never captured nor confirmed
+        assertFalse(EventsRecorder.paymentCaptured.containsKey(orderId), "no PaymentCaptured");
+        assertFalse(EventsRecorder.orderConfirmationSent.containsKey(orderId), "no OrderConfirmationSent");
     }
 
     /** Bounded retry (place-order-flow.zfl:124-146): pm_fail_once fails the first authorization, then authorizes. */
@@ -587,6 +611,10 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         // still exactly one of each after the flow settled
         assertEquals(1, EventsRecorder.paymentFailed.get(orderId).size());
         assertEquals(1, EventsRecorder.paymentRetried.get(orderId).size());
+        // attempt 2 saw AUTHORIZATION_REQUESTED already committed (a real transaction, read in a new one)
+        assertEquals(
+                Optional.of(PaymentStatus.AUTHORIZATION_REQUESTED),
+                PaymentProviderProbe.statusDuringAuthorize.get(orderId));
     }
 
     /** End orderCancelled by retries exhausted (place-order-flow.zfl:124-136, 254-266): pm_fail_always, 3 attempts. */
@@ -606,6 +634,7 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         assertEquals("PAYMENT_RETRY_EXHAUSTED", sent.getReason());
 
         assertEquals(2, EventsRecorder.paymentRetried.getOrDefault(orderId, java.util.List.of()).size());
+        assertNotNull(sent.getSentAt());
         var released = EventsRecorder.stockReleased.get(orderId);
         assertNotNull(released, "StockReleased");
         assertEquals(StockReleaseReason.PAYMENT_RETRY_EXHAUSTED, released.getReason());
@@ -622,8 +651,16 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             var order = orderRepository.findByOrderId(orderId).orElseThrow();
             assertEquals(OrderStatus.CANCELLED, order.getStatus());
             assertEquals("PAYMENT_RETRY_EXHAUSTED", order.getCancellationReason());
+
+            var notification = notificationRepository
+                    .findByOrderIdAndType(orderId, NotificationType.ORDER_CANCELLED)
+                    .orElseThrow();
+            assertEquals(NotificationStatus.SENT, notification.getStatus());
+            assertNotNull(notification.getSentAt());
             return null;
         }));
+        assertEquals(3, EventsRecorder.paymentFailed.get(orderId).size(), "PaymentFailed per attempt");
+        assertEquals(1, EventsRecorder.paymentRetryExhausted.get(orderId).size(), "PaymentRetryExhausted");
         assertEquals(before, counters("SKU-002"));
     }
 
