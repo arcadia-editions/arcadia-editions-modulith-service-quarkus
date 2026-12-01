@@ -19,4 +19,12 @@ public interface EventsMapper {
     com.arcadiaeditions.orders.checkout.core.domain.events.OrderCancelled asOrderCancelled(Order order);
 
     com.arcadiaeditions.orders.checkout.core.domain.events.StockUnavailable asStockUnavailable(Order order);
+
+    @Mapping(target = "orderId", source = "result.orderId")
+    @Mapping(target = "customerId", source = "input.customerId")
+    @Mapping(target = "customerEmail", source = "input.customerEmail")
+    @Mapping(target = "unavailableItems", source = "result.unavailableItems")
+    com.arcadiaeditions.orders.checkout.core.domain.events.StockUnavailable asStockUnavailable(
+            StartOrderCheckoutInput input,
+            com.arcadiaeditions.catalog.inventory.service.dtos.StockUnavailableResult result);
 }

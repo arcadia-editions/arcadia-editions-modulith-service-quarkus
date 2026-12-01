@@ -63,6 +63,8 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
     }
 
     @Override
+    // no rollback on StockUnavailable: the transaction must commit for the AFTER_SUCCESS observers of the event
+    @Transactional(dontRollbackOn = StockUnavailableException.class)
     public Order startOrderCheckout(StartOrderCheckoutInput input) {
         log.debug("Request startOrderCheckout: {}", input);
 
@@ -73,8 +75,11 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
                         new ReserveStockItemInput().setSku(item.getSku()).setQuantity(item.getQuantity())));
         var result = inventoryService.reserveStock(reserveStockInput);
         if (result.getOutcome() != ReserveStockOutcome.RESERVED) {
-            // TODO T-18: StockUnavailable branch (409, nothing persisted, StockUnavailable event)
-            throw new UnsupportedOperationException("Stock unavailable branch not implemented yet (T-18)");
+            // nothing persisted; the event carries the generated orderId as correlation id
+            var event = eventsMapper.asStockUnavailable(input, result.getUnavailable());
+            event.setOrderId(orderId);
+            eventPublisher.onStockUnavailable(event);
+            throw new StockUnavailableException(event);
         }
 
         var order = ordersCheckoutServiceMapper.update(new Order(), input);
