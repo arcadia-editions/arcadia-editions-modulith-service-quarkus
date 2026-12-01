@@ -207,12 +207,28 @@ public class OrdersCheckoutServiceTest {
 
     @Test
     void cancelOrderConfirmedMovesToCancelledTest() {
+        var before = orderRepository.findByOrderId("ORD-017").orElseThrow();
+        assertEquals(OrderStatus.CONFIRMED, before.getStatus());
+
         var order = ordersCheckoutService.cancelOrder(
-                new CancelOrderInput().setOrderId("ORD-003").setReason("PAYMENT_VOIDED"));
+                new CancelOrderInput().setOrderId("ORD-017").setReason("PAYMENT_VOIDED"));
 
         assertEquals(OrderStatus.CANCELLED, order.getStatus());
         assertEquals("PAYMENT_VOIDED", order.getCancellationReason());
-        assertEquals(1, context.eventPublisher().getEvents().size());
+        assertEquals(Instant.parse("2026-10-14T10:00:00Z"), order.getCancelledAt());
+        var saved = orderRepository.findByOrderId("ORD-017").orElseThrow();
+        assertEquals(OrderStatus.CANCELLED, saved.getStatus());
+        assertEquals("PAYMENT_VOIDED", saved.getCancellationReason());
+        assertEquals(Instant.parse("2026-10-14T10:00:00Z"), saved.getCancelledAt());
+
+        var events = context.eventPublisher().getEvents();
+        assertEquals(1, events.size());
+        var cancelled = (com.arcadiaeditions.orders.checkout.core.domain.events.OrderCancelled) events.get(0);
+        assertEquals("ORD-017", cancelled.getOrderId());
+        assertEquals("CUST-017", cancelled.getCustomerId());
+        assertEquals("customer017@example.com", cancelled.getCustomerEmail());
+        assertEquals("PAYMENT_VOIDED", cancelled.getReason());
+        assertEquals(Instant.parse("2026-10-14T10:00:00Z"), cancelled.getCancelledAt());
     }
 
     @Test
