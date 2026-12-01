@@ -652,7 +652,7 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         var before = counters("SKU-005");
 
         var response = startCheckout(
-                "CUS-FLOW-008",
+                "CUS-FLOW-012",
                 "flow.voidfailed@example.com",
                 "pm_void_fail",
                 "SKU-005",
@@ -664,7 +664,11 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
         await().atMost(Duration.ofSeconds(30))
                 .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
-        assertNotNull(EventsRecorder.paymentVoidFailed.get(orderId), "PaymentVoidFailed");
+        var voidFailed = EventsRecorder.paymentVoidFailed.get(orderId);
+        assertNotNull(voidFailed, "PaymentVoidFailed");
+        assertEquals("carrier_unavailable", voidFailed.getReason());
+        assertNotNull(voidFailed.getFailedAt());
+        assertNull(EventsRecorder.fulfillmentCancelled.get(orderId), "no FulfillmentCancelled");
         assertNull(EventsRecorder.paymentVoided.get(orderId));
         var sent = EventsRecorder.orderCancelledNotificationSent.get(orderId);
         assertEquals("flow.voidfailed@example.com", sent.getRecipient());
@@ -677,9 +681,15 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
             var fulfillment = fulfillmentRepository.findByOrderId(orderId).orElseThrow();
             assertEquals(FulfillmentStatus.FAILED, fulfillment.getStatus());
+            assertEquals("carrier_unavailable", fulfillment.getFailureReason());
+            // cancelFulfillment (OrderCancelled) stayed a no-op on a FAILED fulfillment
+            assertNull(fulfillment.getCancelledAt());
 
             var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
             assertEquals(PaymentStatus.VOID_FAILED, payment.getStatus());
+            assertEquals("carrier_unavailable", payment.getFailureReason());
+            assertNotNull(payment.getVoidFailedAt());
+            assertEquals(voidFailed.getFailedAt(), payment.getVoidFailedAt());
 
             var reservations = stockReservationRepository.findByOrderId(orderId);
             assertEquals(1, reservations.size());
