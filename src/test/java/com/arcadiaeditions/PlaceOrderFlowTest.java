@@ -8,7 +8,10 @@ import com.arcadiaeditions.catalog.inventory.domain.StockReleaseReason;
 import com.arcadiaeditions.catalog.inventory.domain.events.StockReleased;
 import com.arcadiaeditions.catalog.inventory.repository.jpa.InventoryPositionRepository;
 import com.arcadiaeditions.catalog.inventory.repository.jpa.StockReservationRepository;
+import com.arcadiaeditions.catalog.inventory.scheduling.ReservationExpiredScheduler;
 import com.arcadiaeditions.common.BaseQuarkusHttpTest;
+import com.arcadiaeditions.common.FlowProperties;
+import com.arcadiaeditions.common.TestClock;
 import com.arcadiaeditions.fulfillment.shipping.FulfillmentRepository;
 import com.arcadiaeditions.fulfillment.shipping.FulfillmentShippingService;
 import com.arcadiaeditions.fulfillment.shipping.PaymentNotCapturedException;
@@ -22,9 +25,21 @@ import com.arcadiaeditions.notifications.consumer.domain.events.StockUnavailable
 import com.arcadiaeditions.notifications.consumer.repository.jpa.NotificationRepository;
 import com.arcadiaeditions.orders.checkout.adapters.web.OrdersCheckoutApiController;
 import com.arcadiaeditions.orders.checkout.core.domain.OrderStatus;
+import com.arcadiaeditions.orders.checkout.core.domain.events.OrderCancelled;
+import com.arcadiaeditions.orders.checkout.core.domain.events.OrderConfirmationRejected;
 import com.arcadiaeditions.orders.checkout.core.outbound.jpa.OrderRepository;
 import com.arcadiaeditions.payments.processing.application.port.driven.jpa.PaymentRepository;
 import com.arcadiaeditions.payments.processing.application.port.driven.provider.PaymentProvider;
+import com.arcadiaeditions.payments.processing.application.port.driving.PaymentsProcessingService;
+import com.arcadiaeditions.payments.processing.application.port.driving.dto.AuthorizePaymentInput;
+import com.arcadiaeditions.payments.processing.application.port.driving.dto.CapturePaymentInput;
+import com.arcadiaeditions.payments.processing.application.port.driving.dto.GetPaymentStatusInput;
+import com.arcadiaeditions.payments.processing.application.port.driving.dto.GetPaymentStatusResult;
+import com.arcadiaeditions.payments.processing.application.port.driving.dto.ReauthorizePaymentInput;
+import com.arcadiaeditions.payments.processing.application.port.driving.dto.RetryPaymentInput;
+import com.arcadiaeditions.payments.processing.application.port.driving.dto.VoidPaymentInput;
+import com.arcadiaeditions.payments.processing.domain.GetPaymentStatusOutcome;
+import com.arcadiaeditions.payments.processing.domain.Payment;
 import com.arcadiaeditions.payments.processing.domain.PaymentStatus;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptureFailed;
@@ -47,17 +62,25 @@ import jakarta.decorator.Delegate;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.event.TransactionPhase;
+import jakarta.enterprise.inject.Alternative;
 import jakarta.inject.Inject;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -67,7 +90,8 @@ import org.junit.jupiter.api.Test;
  * PlaceOrderFlow (place-order-flow.zfl:336-345), ends covered: completed (OrderConfirmationSent, also after one
  * failed authorization and a retry), stockGone (StockUnavailableNotificationSent, SKU sold out) and orderCancelled
  * (OrderCancelledNotificationSent) by decline (PAYMENT_DECLINED), fulfillment failure (PAYMENT_VOIDED), void refused
- * (PAYMENT_VOID_FAILED), capture failure (PAYMENT_VOIDED) and retries exhausted (PAYMENT_RETRY_EXHAUSTED). POST start-checkout follows the in-process events (completed: OrderCreated,
+ * (PAYMENT_VOID_FAILED), capture failure (PAYMENT_VOIDED), retries exhausted (PAYMENT_RETRY_EXHAUSTED) and reservation expired
+ * (RESERVATION_EXPIRED: no payment, and a late authorization voided after it; a decline racing the timer releases once). POST start-checkout follows the in-process events (completed: OrderCreated,
  * PaymentAuthorized, OrderConfirmed, FulfillmentScheduled, PaymentCaptured) to the end event.
  * Listeners run asynchronously after commit (board T-05): repository state is read with Awaitility, each read in its
  * own transaction. Not transactional: every step commits.
@@ -159,6 +183,126 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         }
     }
 
+    /**
+     * The CDI Clock of every @QuarkusTest: TestClock's fixed "now" (overrides its producer, @Priority 2). Under
+     * ProbeProfile a test may move it forward ({@link #advanceTo}) and back ({@link #reset}), to bring the
+     * ReservationExpired deadline of a new order into the past; elsewhere it never moves.
+     */
+    @ApplicationScoped
+    @Alternative
+    @Priority(2)
+    static class ProbeClock extends Clock {
+
+        private final AtomicReference<Instant> now = new AtomicReference<>(TestClock.NOW);
+
+        @ConfigProperty(name = PROBE_FLAG, defaultValue = "false")
+        boolean enabled;
+
+        void advanceTo(Instant instant) {
+            if (!enabled) {
+                throw new IllegalStateException("ProbeClock moves only under ProbeProfile");
+            }
+            now.set(instant);
+        }
+
+        void reset() {
+            now.set(TestClock.NOW);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(instant(), zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return now.get();
+        }
+    }
+
+    /**
+     * Controls the payments side of the reservation timer races, keyed by customerId (authorizePayment) or orderId
+     * (getPaymentStatus); delegates unchanged otherwise, and always unless ProbeProfile.
+     * <ul>
+     *   <li>{@code dropAuthorization}: the OrderCreated delivery is lost, no Payment is ever created (no payment);
+     *   <li>{@code holdAuthorization}: authorizePayment waits, before any Payment exists, until the test lets it go (a
+     *       late OrderCreated delivery);
+     *   <li>{@code afterNoPayment}: runs once right after getPaymentStatus answered NO_PAYMENT, inside the timer's
+     *       expireReservation transaction (it has already read the order's RESERVED lines).
+     * </ul>
+     */
+    @Decorator
+    @Priority(1)
+    static class PaymentsProcessingProbe implements PaymentsProcessingService {
+
+        static final java.util.Set<String> dropAuthorization = ConcurrentHashMap.newKeySet();
+        static final Map<String, CountDownLatch> holdAuthorization = new ConcurrentHashMap<>();
+        static final Map<String, Runnable> afterNoPayment = new ConcurrentHashMap<>();
+
+        @Inject
+        @Delegate
+        PaymentsProcessingService delegate;
+
+        @ConfigProperty(name = PROBE_FLAG, defaultValue = "false")
+        boolean enabled;
+
+        @Override
+        public Payment authorizePayment(AuthorizePaymentInput input) {
+            if (enabled && dropAuthorization.contains(input.getCustomerId())) {
+                return null;
+            }
+            var hold = enabled ? holdAuthorization.get(input.getCustomerId()) : null;
+            if (hold != null) {
+                try {
+                    if (!hold.await(30, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("authorizePayment held too long: " + input.getOrderId());
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+            }
+            return delegate.authorizePayment(input);
+        }
+
+        @Override
+        public GetPaymentStatusResult getPaymentStatus(GetPaymentStatusInput input) {
+            var result = delegate.getPaymentStatus(input);
+            if (enabled && result.getOutcome() == GetPaymentStatusOutcome.NO_PAYMENT) {
+                var hook = afterNoPayment.remove(input.getOrderId());
+                if (hook != null) {
+                    hook.run();
+                }
+            }
+            return result;
+        }
+
+        @Override
+        public Payment reauthorizePayment(ReauthorizePaymentInput input) {
+            return delegate.reauthorizePayment(input);
+        }
+
+        @Override
+        public Payment retryPayment(RetryPaymentInput input) {
+            return delegate.retryPayment(input);
+        }
+
+        @Override
+        public Payment capturePayment(CapturePaymentInput input) {
+            return delegate.capturePayment(input);
+        }
+
+        @Override
+        public Payment voidPayment(VoidPaymentInput input) {
+            return delegate.voidPayment(input);
+        }
+    }
+
     /** Records events published in listener threads, keyed by orderId. */
     @ApplicationScoped
     static class EventsRecorder {
@@ -215,8 +359,28 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             fulfillmentCancelled.put(event.getOrderId(), event);
         }
 
+        static final Map<String, java.util.List<StockReleased>> stockReleasedAll = new ConcurrentHashMap<>();
+        static final Map<String, java.util.List<OrderCancelled>> orderCancelled = new ConcurrentHashMap<>();
+        static final Map<String, java.util.List<OrderConfirmationRejected>> orderConfirmationRejected =
+                new ConcurrentHashMap<>();
+
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) StockReleased event) {
             stockReleased.put(event.getOrderId(), event);
+            stockReleasedAll
+                    .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) OrderCancelled event) {
+            orderCancelled
+                    .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) OrderConfirmationRejected event) {
+            orderConfirmationRejected
+                    .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(event);
         }
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) OrderCancelledNotificationSent event) {
@@ -266,6 +430,15 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
     @Inject
     FulfillmentShippingService fulfillmentShippingService;
+
+    @Inject
+    ReservationExpiredScheduler reservationExpiredScheduler;
+
+    @Inject
+    ProbeClock probeClock;
+
+    @Inject
+    FlowProperties flowProperties;
 
     @Test
     void completed_startCheckoutToOrderConfirmationSent() throws Exception {
@@ -662,6 +835,238 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         assertEquals(3, EventsRecorder.paymentFailed.get(orderId).size(), "PaymentFailed per attempt");
         assertEquals(1, EventsRecorder.paymentRetryExhausted.get(orderId).size(), "PaymentRetryExhausted");
         assertEquals(before, counters("SKU-002"));
+    }
+
+    /**
+     * End orderCancelled by reservation expired (place-order-flow.zfl:268-309), no payment: the OrderCreated delivery
+     * to payments is lost, the timer finds NO_PAYMENT and releases RESERVATION_EXPIRED. Fixture ORD-027 (no payment,
+     * past its deadline at the fixed "now") ends the same way; ORD-028 (payment started) keeps its stock.
+     */
+    @Test
+    void orderCancelled_reservationExpiredWithNoPayment() throws Exception {
+        var before = counters("SKU-002");
+        PaymentsProcessingProbe.dropAuthorization.add("CUS-FLOW-009");
+
+        var response = startCheckout(
+                "CUS-FLOW-009", "flow.expired@example.com", "pm_ok", "SKU-002", 1, new BigDecimal("29.99"));
+        assertEquals(201, response.statusCode(), response.body());
+        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+        assertEquals(
+                new Counters(before.available() - 1, before.reserved() + 1, before.sold()), counters("SKU-002"));
+        var expiresAt = expiresAt(orderId);
+        assertEquals(TestClock.NOW.plus(flowProperties.reservation().window()), expiresAt);
+
+        var fired = fireReservationExpired(orderId);
+        assertTrue(fired.contains(orderId), fired.toString());
+
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
+        var sent = EventsRecorder.orderCancelledNotificationSent.get(orderId);
+        assertEquals("flow.expired@example.com", sent.getRecipient());
+        assertEquals("RESERVATION_EXPIRED", sent.getReason());
+        assertNotNull(sent.getSentAt());
+        assertEquals(StockReleaseReason.RESERVATION_EXPIRED, EventsRecorder.stockReleased.get(orderId).getReason());
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            assertTrue(paymentRepository.findByOrderId(orderId).isEmpty(), "no Payment");
+
+            var reservations = stockReservationRepository.findByOrderId(orderId);
+            assertEquals(1, reservations.size());
+            assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+            assertEquals(StockReleaseReason.RESERVATION_EXPIRED, reservations.get(0).getReleaseReason());
+            assertEquals(expiresAt, reservations.get(0).getReleasedAt());
+
+            var order = orderRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(OrderStatus.CANCELLED, order.getStatus());
+            assertEquals("RESERVATION_EXPIRED", order.getCancellationReason());
+
+            var notification = notificationRepository
+                    .findByOrderIdAndType(orderId, NotificationType.ORDER_CANCELLED)
+                    .orElseThrow();
+            assertEquals(NotificationStatus.SENT, notification.getStatus());
+            return null;
+        }));
+        assertEquals(before, counters("SKU-002"));
+        assertEquals(1, EventsRecorder.stockReleasedAll.get(orderId).size(), "one StockReleased");
+        assertEquals(1, EventsRecorder.orderCancelled.get(orderId).size(), "one OrderCancelled");
+
+        // fixtures: ORD-027 released by this run or an earlier one, ORD-028 left to payments
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            var ord027 = stockReservationRepository.findByOrderId("ORD-027").get(0);
+            assertEquals(ReservationStatus.RELEASED, ord027.getStatus());
+            assertEquals(StockReleaseReason.RESERVATION_EXPIRED, ord027.getReleaseReason());
+            var order027 = orderRepository.findByOrderId("ORD-027").orElseThrow();
+            assertEquals(OrderStatus.CANCELLED, order027.getStatus());
+            assertEquals("RESERVATION_EXPIRED", order027.getCancellationReason());
+            assertEquals(
+                    NotificationStatus.SENT,
+                    notificationRepository
+                            .findByOrderIdAndType("ORD-027", NotificationType.ORDER_CANCELLED)
+                            .orElseThrow()
+                            .getStatus());
+
+            assertEquals(
+                    ReservationStatus.RESERVED,
+                    stockReservationRepository.findByOrderId("ORD-028").get(0).getStatus());
+            assertEquals(
+                    OrderStatus.CREATED,
+                    orderRepository.findByOrderId("ORD-028").orElseThrow().getStatus());
+            return null;
+        }));
+    }
+
+    /**
+     * Reservation expired, then a late authorization (place-order-flow.zfl:148-164, 236-309; fixture shape ORD-021):
+     * OrderCreated reaches payments only after the timer released the stock and the order was cancelled. confirmOrder
+     * rejects it (ORDER_CANCELLED), the authorization is voided, releaseStock (PaymentVoided) is a no-op: one
+     * StockReleased, one OrderCancelled.
+     */
+    @Test
+    void orderCancelled_reservationExpiredThenLateAuthorization() throws Exception {
+        var before = counters("SKU-002");
+        var hold = new CountDownLatch(1);
+        PaymentsProcessingProbe.holdAuthorization.put("CUS-FLOW-010", hold);
+        try {
+            var response = startCheckout(
+                    "CUS-FLOW-010", "flow.lateauth@example.com", "pm_ok", "SKU-002", 1, new BigDecimal("29.99"));
+            assertEquals(201, response.statusCode(), response.body());
+            var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+
+            var fired = fireReservationExpired(orderId);
+            assertTrue(fired.contains(orderId), fired.toString());
+            await().atMost(Duration.ofSeconds(30))
+                    .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
+            assertEquals(
+                    "RESERVATION_EXPIRED",
+                    EventsRecorder.orderCancelledNotificationSent.get(orderId).getReason());
+            assertTrue(
+                    inNewTransaction(() -> paymentRepository.findByOrderId(orderId).isEmpty()),
+                    "no Payment while OrderCreated is held");
+
+            // the late OrderCreated delivery: authorized by the stand-in (pm_ok)
+            hold.countDown();
+            await().atMost(Duration.ofSeconds(30))
+                    .until(() -> EventsRecorder.paymentVoided.containsKey(orderId));
+            assertTrue(EventsRecorder.paymentAuthorized.containsKey(orderId), "PaymentAuthorized");
+            var rejected = EventsRecorder.orderConfirmationRejected.get(orderId);
+            assertEquals(1, rejected.size(), "OrderConfirmationRejected");
+            assertEquals("ORDER_CANCELLED", rejected.get(0).getReason());
+
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+                var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+                assertEquals(PaymentStatus.VOIDED, payment.getStatus());
+                assertNotNull(payment.getAuthorizedAt());
+                assertNotNull(payment.getVoidedAt());
+
+                var reservations = stockReservationRepository.findByOrderId(orderId);
+                assertEquals(1, reservations.size());
+                assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+                assertEquals(StockReleaseReason.RESERVATION_EXPIRED, reservations.get(0).getReleaseReason());
+
+                var order = orderRepository.findByOrderId(orderId).orElseThrow();
+                assertEquals(OrderStatus.CANCELLED, order.getStatus());
+                assertEquals("RESERVATION_EXPIRED", order.getCancellationReason());
+                return null;
+            }));
+            // releaseStock on PaymentVoided is a no-op: no second StockReleased, no second OrderCancelled
+            await().during(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(3)).until(() -> EventsRecorder
+                                    .stockReleasedAll
+                                    .get(orderId)
+                                    .size()
+                            == 1
+                    && EventsRecorder.orderCancelled.get(orderId).size() == 1);
+            assertEquals(before, counters("SKU-002"));
+            assertFalse(EventsRecorder.paymentCaptured.containsKey(orderId), "no PaymentCaptured");
+            assertFalse(EventsRecorder.orderConfirmationSent.containsKey(orderId), "no OrderConfirmationSent");
+        } finally {
+            hold.countDown();
+            PaymentsProcessingProbe.holdAuthorization.remove("CUS-FLOW-010");
+        }
+    }
+
+    /**
+     * review-S3: PaymentDeclined racing the reservation timer. expireReservation reads the order's RESERVED lines
+     * without a lock, then asks payments: here it gets NO_PAYMENT, and before it releases, the held authorization is
+     * declined and releaseStock (PAYMENT_DECLINED) commits. The stock must be released once and the order cancelled
+     * once.
+     */
+    @Test
+    void race_paymentDeclinedWhileTimerExpires_releasesOnce() throws Exception {
+        var before = counters("SKU-002");
+        var hold = new CountDownLatch(1);
+        PaymentsProcessingProbe.holdAuthorization.put("CUS-FLOW-011", hold);
+        try {
+            var response = startCheckout(
+                    "CUS-FLOW-011", "flow.race@example.com", "pm_decline", "SKU-002", 1, new BigDecimal("29.99"));
+            assertEquals(201, response.statusCode(), response.body());
+            var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+
+            PaymentsProcessingProbe.afterNoPayment.put(orderId, () -> {
+                hold.countDown();
+                await().atMost(Duration.ofSeconds(20)).until(() -> EventsRecorder.stockReleased.containsKey(orderId));
+            });
+            var fired = fireReservationExpired(orderId);
+            assertTrue(fired.contains(orderId), fired.toString());
+            assertFalse(PaymentsProcessingProbe.afterNoPayment.containsKey(orderId), "the timer saw NO_PAYMENT");
+
+            await().atMost(Duration.ofSeconds(30))
+                    .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
+            assertEquals(
+                    "PAYMENT_DECLINED",
+                    EventsRecorder.orderCancelledNotificationSent.get(orderId).getReason());
+            await().during(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(3)).until(() -> EventsRecorder
+                                    .stockReleasedAll
+                                    .get(orderId)
+                                    .size()
+                            == 1
+                    && EventsRecorder.orderCancelled.get(orderId).size() == 1);
+            assertEquals(
+                    StockReleaseReason.PAYMENT_DECLINED,
+                    EventsRecorder.stockReleasedAll.get(orderId).get(0).getReason());
+
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+                var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+                assertEquals(PaymentStatus.DECLINED, payment.getStatus());
+
+                var reservations = stockReservationRepository.findByOrderId(orderId);
+                assertEquals(1, reservations.size());
+                assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+                assertEquals(StockReleaseReason.PAYMENT_DECLINED, reservations.get(0).getReleaseReason());
+
+                var order = orderRepository.findByOrderId(orderId).orElseThrow();
+                assertEquals(OrderStatus.CANCELLED, order.getStatus());
+                assertEquals("PAYMENT_DECLINED", order.getCancellationReason());
+                return null;
+            }));
+            // released once: the counters are back exactly to where they were
+            assertEquals(before, counters("SKU-002"));
+            // the timer's own release was rolled back (StockReservation @Version); its next run has nothing to expire
+            assertFalse(fireReservationExpired(orderId).contains(orderId), "nothing left to expire");
+            assertEquals(1, EventsRecorder.stockReleasedAll.get(orderId).size(), "one StockReleased");
+            assertEquals(before, counters("SKU-002"));
+        } finally {
+            hold.countDown();
+            PaymentsProcessingProbe.holdAuthorization.remove("CUS-FLOW-011");
+        }
+    }
+
+    /** Deadline of the order's reservation, read in its own transaction. */
+    Instant expiresAt(String orderId) {
+        return inNewTransaction(
+                () -> stockReservationRepository.findByOrderId(orderId).get(0).getExpiresAt());
+    }
+
+    /**
+     * ReservationExpired (place-order-flow.zfl:268-278): the @Scheduled trigger is off in the test profile, so the job
+     * runs here, with the Clock at the order's deadline (inclusive) and back to the fixed "now" after it.
+     */
+    List<String> fireReservationExpired(String orderId) {
+        probeClock.advanceTo(expiresAt(orderId));
+        try {
+            return reservationExpiredScheduler.expireDueReservations();
+        } finally {
+            probeClock.reset();
+        }
     }
 
     record Counters(int available, int reserved, int sold) {}
