@@ -1,0 +1,260 @@
+package com.arcadiaeditions;
+
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.arcadiaeditions.catalog.inventory.domain.ReservationStatus;
+import com.arcadiaeditions.catalog.inventory.repository.jpa.StockReservationRepository;
+import com.arcadiaeditions.common.BaseQuarkusHttpTest;
+import com.arcadiaeditions.fulfillment.shipping.FulfillmentRepository;
+import com.arcadiaeditions.fulfillment.shipping.FulfillmentShippingService;
+import com.arcadiaeditions.fulfillment.shipping.PaymentNotCapturedException;
+import com.arcadiaeditions.fulfillment.shipping.domain.FulfillmentStatus;
+import com.arcadiaeditions.notifications.consumer.domain.NotificationStatus;
+import com.arcadiaeditions.notifications.consumer.domain.NotificationType;
+import com.arcadiaeditions.notifications.consumer.domain.events.OrderConfirmationSent;
+import com.arcadiaeditions.notifications.consumer.repository.jpa.NotificationRepository;
+import com.arcadiaeditions.orders.checkout.adapters.web.OrdersCheckoutApiController;
+import com.arcadiaeditions.orders.checkout.core.domain.OrderStatus;
+import com.arcadiaeditions.orders.checkout.core.outbound.jpa.OrderRepository;
+import com.arcadiaeditions.payments.processing.application.port.driven.jpa.PaymentRepository;
+import com.arcadiaeditions.payments.processing.application.port.driven.provider.PaymentProvider;
+import com.arcadiaeditions.payments.processing.domain.PaymentStatus;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptured;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.quarkus.test.common.http.TestHTTPEndpoint;
+import io.quarkus.test.common.http.TestHTTPResource;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.annotation.Priority;
+import jakarta.decorator.Decorator;
+import jakarta.decorator.Delegate;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.TransactionPhase;
+import jakarta.inject.Inject;
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.Test;
+
+/**
+ * PlaceOrderFlow, end "completed" (place-order-flow.zfl:336-345): POST start-checkout follows the in-process events
+ * (OrderCreated, PaymentAuthorized, OrderConfirmed, FulfillmentScheduled, PaymentCaptured) to OrderConfirmationSent.
+ * Listeners run asynchronously after commit (board T-05): repository state is read with Awaitility, each read in its
+ * own transaction. Not transactional: every step commits.
+ */
+@QuarkusTest
+@TestHTTPEndpoint(OrdersCheckoutApiController.class)
+class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
+
+    /**
+     * Looks at the state while a processor call is in flight, keyed by orderId (a listener of another test may still
+     * be running): the Payment status during authorize, and markReadyToShip during capture. Delegates unchanged.
+     */
+    @Decorator
+    @Priority(1)
+    static class PaymentProviderProbe implements PaymentProvider {
+
+        static final Map<String, Optional<PaymentStatus>> statusDuringAuthorize = new ConcurrentHashMap<>();
+        static final Map<String, Optional<Throwable>> markReadyToShipDuringCapture = new ConcurrentHashMap<>();
+
+        @Inject
+        @Delegate
+        PaymentProvider delegate;
+
+        @Inject
+        PaymentRepository paymentRepository;
+
+        @Inject
+        FulfillmentRepository fulfillmentRepository;
+
+        @Inject
+        FulfillmentShippingService fulfillmentShippingService;
+
+        @Override
+        public AuthorizationResult authorize(AuthorizationRequest request) {
+            statusDuringAuthorize.put(
+                    request.orderId(),
+                    inNewTransaction(() -> paymentRepository.findByOrderId(request.orderId()).map(p -> p.getStatus())));
+            return delegate.authorize(request);
+        }
+
+        @Override
+        public CaptureResult capture(CaptureRequest request) {
+            // own thread, own transaction: a refusal does not mark the capture transaction rollback-only
+            Optional<Throwable> outcome;
+            try {
+                CompletableFuture.runAsync(() -> {
+                            var fulfillmentId = inNewTransaction(() -> fulfillmentRepository
+                                    .findByOrderId(request.orderId())
+                                    .orElseThrow()
+                                    .getId());
+                            fulfillmentShippingService.markReadyToShip(fulfillmentId);
+                        })
+                        .join();
+                outcome = Optional.empty();
+            } catch (CompletionException e) {
+                outcome = Optional.of(e.getCause());
+            }
+            markReadyToShipDuringCapture.put(request.orderId(), outcome);
+            return delegate.capture(request);
+        }
+
+        @Override
+        public VoidResult voidAuthorization(VoidRequest request) {
+            return delegate.voidAuthorization(request);
+        }
+    }
+
+    /** Records events published in listener threads, keyed by orderId. */
+    @ApplicationScoped
+    static class EventsRecorder {
+        static final Map<String, PaymentAuthorized> paymentAuthorized = new ConcurrentHashMap<>();
+        static final Map<String, PaymentCaptured> paymentCaptured = new ConcurrentHashMap<>();
+        static final Map<String, OrderConfirmationSent> orderConfirmationSent = new ConcurrentHashMap<>();
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentAuthorized event) {
+            paymentAuthorized.put(event.getOrderId(), event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentCaptured event) {
+            paymentCaptured.put(event.getOrderId(), event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) OrderConfirmationSent event) {
+            orderConfirmationSent.put(event.getOrderId(), event);
+        }
+    }
+
+    @TestHTTPResource
+    URI endpoint;
+
+    @Inject
+    ObjectMapper objectMapper;
+
+    @Inject
+    OrderRepository orderRepository;
+
+    @Inject
+    StockReservationRepository stockReservationRepository;
+
+    @Inject
+    PaymentRepository paymentRepository;
+
+    @Inject
+    FulfillmentRepository fulfillmentRepository;
+
+    @Inject
+    NotificationRepository notificationRepository;
+
+    @Inject
+    FulfillmentShippingService fulfillmentShippingService;
+
+    @Test
+    void completed_startCheckoutToOrderConfirmationSent() throws Exception {
+        // data.sql SKU-001: plenty (avail 9); pm_ok, postal 28099 and example.com are non-trigger stand-in values
+        var requestBody = """
+            {
+              "customerId": "CUS-FLOW-001",
+              "customerEmail": "flow.customer@example.com",
+              "paymentMethodId": "pm_ok",
+              "currency": "EUR",
+              "items": [ { "sku": "SKU-001", "quantity": 1, "unitPrice": 49.99 } ],
+              "shippingAddress": {
+                "name": "Flow Customer",
+                "line1": "Calle Mayor 1",
+                "line2": "2B",
+                "city": "Madrid",
+                "region": "Madrid",
+                "postalCode": "28099",
+                "country": "ES"
+              }
+            }
+            """;
+        var response = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(resourceUri(endpoint, "/orders/start-checkout"))
+                        .header("Accept", "application/json")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(201, response.statusCode(), response.body());
+        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+        assertTrue(orderId.startsWith("ORD-"), orderId);
+
+        // end completed: OrderConfirmationSent
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.orderConfirmationSent.containsKey(orderId));
+        var sent = EventsRecorder.orderConfirmationSent.get(orderId);
+        assertEquals("flow.customer@example.com", sent.getRecipient());
+        assertNotNull(sent.getSentAt());
+
+        var capturedAt = new AtomicReference<java.time.Instant>();
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            var order = orderRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(OrderStatus.CONFIRMED, order.getStatus());
+
+            var reservations = stockReservationRepository.findByOrderId(orderId);
+            assertEquals(1, reservations.size());
+            assertEquals(ReservationStatus.CONFIRMED, reservations.get(0).getStatus());
+
+            var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(PaymentStatus.CAPTURED, payment.getStatus());
+            assertEquals(1, payment.getAttemptCount());
+            assertNotNull(payment.getAuthorizedAt());
+            assertNotNull(payment.getCapturedAt());
+            capturedAt.set(payment.getCapturedAt());
+
+            var fulfillment = fulfillmentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(FulfillmentStatus.SCHEDULED, fulfillment.getStatus());
+            // recordPaymentCaptured (place-order-flow.zfl:215-221)
+            assertEquals(payment.getCapturedAt(), fulfillment.getPaymentCapturedAt());
+
+            var notification = notificationRepository
+                    .findByOrderIdAndType(orderId, NotificationType.ORDER_CONFIRMATION)
+                    .orElseThrow();
+            assertEquals(NotificationStatus.SENT, notification.getStatus());
+            assertEquals(sent.getNotificationId(), notification.getNotificationId());
+            return null;
+        }));
+
+        // the processor was called with the Payment already AUTHORIZATION_REQUESTED; it then ended AUTHORIZED
+        assertEquals(
+                Optional.of(PaymentStatus.AUTHORIZATION_REQUESTED),
+                PaymentProviderProbe.statusDuringAuthorize.get(orderId));
+        assertTrue(EventsRecorder.paymentAuthorized.containsKey(orderId), "PaymentAuthorized");
+        assertTrue(EventsRecorder.paymentCaptured.containsKey(orderId), "PaymentCaptured");
+
+        // before the capture was recorded, markReadyToShip was refused and named its cause
+        var refusal = PaymentProviderProbe.markReadyToShipDuringCapture.get(orderId);
+        assertNotNull(refusal, "markReadyToShip tried during capture");
+        assertTrue(refusal.isPresent(), "markReadyToShip refused before capture");
+        assertInstanceOf(PaymentNotCapturedException.class, refusal.get());
+        assertTrue(refusal.get().getMessage().contains("payment not captured yet"), refusal.get().getMessage());
+
+        // after it, markReadyToShip works
+        var fulfillmentId = inNewTransaction(
+                () -> fulfillmentRepository.findByOrderId(orderId).orElseThrow().getId());
+        assertEquals(
+                FulfillmentStatus.READY_TO_SHIP,
+                fulfillmentShippingService.markReadyToShip(fulfillmentId).getStatus());
+        assertEquals(
+                FulfillmentStatus.READY_TO_SHIP,
+                inNewTransaction(() -> fulfillmentRepository.findByOrderId(orderId).orElseThrow().getStatus()));
+    }
+
+    static <T> T inNewTransaction(Supplier<T> work) {
+        return QuarkusTransaction.requiringNew().call(work::get);
+    }
+}
