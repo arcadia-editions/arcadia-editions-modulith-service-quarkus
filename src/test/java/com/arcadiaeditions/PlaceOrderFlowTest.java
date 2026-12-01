@@ -13,6 +13,7 @@ import com.arcadiaeditions.fulfillment.shipping.FulfillmentRepository;
 import com.arcadiaeditions.fulfillment.shipping.FulfillmentShippingService;
 import com.arcadiaeditions.fulfillment.shipping.PaymentNotCapturedException;
 import com.arcadiaeditions.fulfillment.shipping.domain.FulfillmentStatus;
+import com.arcadiaeditions.fulfillment.shipping.domain.events.FulfillmentCancelled;
 import com.arcadiaeditions.notifications.consumer.domain.NotificationStatus;
 import com.arcadiaeditions.notifications.consumer.domain.NotificationType;
 import com.arcadiaeditions.notifications.consumer.domain.events.OrderCancelledNotificationSent;
@@ -26,9 +27,11 @@ import com.arcadiaeditions.payments.processing.application.port.driven.jpa.Payme
 import com.arcadiaeditions.payments.processing.application.port.driven.provider.PaymentProvider;
 import com.arcadiaeditions.payments.processing.domain.PaymentStatus;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptureFailed;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptured;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentFailed;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentRetried;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentVoided;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.common.http.TestHTTPEndpoint;
@@ -165,6 +168,9 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         static final Map<String, StockUnavailableNotificationSent> stockUnavailableNotificationSent =
                 new ConcurrentHashMap<>();
 
+        static final Map<String, PaymentCaptureFailed> paymentCaptureFailed = new ConcurrentHashMap<>();
+        static final Map<String, PaymentVoided> paymentVoided = new ConcurrentHashMap<>();
+        static final Map<String, FulfillmentCancelled> fulfillmentCancelled = new ConcurrentHashMap<>();
         static final Map<String, StockReleased> stockReleased = new ConcurrentHashMap<>();
         static final Map<String, OrderCancelledNotificationSent> orderCancelledNotificationSent =
                 new ConcurrentHashMap<>();
@@ -179,6 +185,18 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             paymentRetried
                     .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
                     .add(event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentCaptureFailed event) {
+            paymentCaptureFailed.put(event.getOrderId(), event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentVoided event) {
+            paymentVoided.put(event.getOrderId(), event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) FulfillmentCancelled event) {
+            fulfillmentCancelled.put(event.getOrderId(), event);
         }
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) StockReleased event) {
@@ -418,6 +436,54 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
             var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
             assertEquals(PaymentStatus.VOIDED, payment.getStatus());
+
+            var reservations = stockReservationRepository.findByOrderId(orderId);
+            assertEquals(1, reservations.size());
+            assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+
+            var order = orderRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(OrderStatus.CANCELLED, order.getStatus());
+            assertEquals("PAYMENT_VOIDED", order.getCancellationReason());
+
+            var notification = notificationRepository
+                    .findByOrderIdAndType(orderId, NotificationType.ORDER_CANCELLED)
+                    .orElseThrow();
+            assertEquals(NotificationStatus.SENT, notification.getStatus());
+            return null;
+        }));
+        assertEquals(before, counters("SKU-002"));
+    }
+
+    /** End orderCancelled by capture failure (place-order-flow.zfl:190-200, 311-320): pm_capture_fail authorizes, then refuses the capture. */
+    @Test
+    void orderCancelled_startCheckoutWithCaptureFailure() throws Exception {
+        var before = counters("SKU-002");
+
+        var response = startCheckout(
+                "CUS-FLOW-008", "flow.capturefailed@example.com", "pm_capture_fail", "SKU-002", 1, new BigDecimal("29.99"));
+        assertEquals(201, response.statusCode(), response.body());
+        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
+        var sent = EventsRecorder.orderCancelledNotificationSent.get(orderId);
+        assertEquals("flow.capturefailed@example.com", sent.getRecipient());
+        assertEquals("PAYMENT_VOIDED", sent.getReason());
+        assertNotNull(sent.getSentAt());
+
+        assertTrue(EventsRecorder.paymentCaptureFailed.containsKey(orderId), "PaymentCaptureFailed");
+        assertTrue(EventsRecorder.paymentVoided.containsKey(orderId), "PaymentVoided");
+        assertTrue(EventsRecorder.fulfillmentCancelled.containsKey(orderId), "FulfillmentCancelled");
+        var released = EventsRecorder.stockReleased.get(orderId);
+        assertNotNull(released, "StockReleased");
+        assertEquals(StockReleaseReason.PAYMENT_VOIDED, released.getReason());
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(PaymentStatus.VOIDED, payment.getStatus());
+
+            var fulfillment = fulfillmentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(FulfillmentStatus.CANCELLED, fulfillment.getStatus());
 
             var reservations = stockReservationRepository.findByOrderId(orderId);
             assertEquals(1, reservations.size());
