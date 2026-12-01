@@ -117,8 +117,83 @@ public class NotificationsConsumerServiceTest {
         org.junit.jupiter.api.Assertions.assertNull(sent.reason());
     }
 
+    static SendStockUnavailableNotificationInput stockInput(
+            String orderId, String customerId, String email, String... skus) {
+        var input = new SendStockUnavailableNotificationInput()
+                .setOrderId(orderId)
+                .setCustomerId(customerId)
+                .setCustomerEmail(email);
+        for (var sku : skus) {
+            input.addUnavailableItems(
+                    new StockUnavailableItemInput().setSku(sku).setRequestedQuantity(2).setAvailableQuantity(0));
+        }
+        return input;
+    }
+
     @Test
-    void sendStockUnavailableNotificationTest() { // TODO: implement this test
+    void sendStockUnavailableNotificationTest() {
+        // ORD-006 (data.sql) has no STOCK_UNAVAILABLE notification yet: first delivery -> sent
+        var notification = notificationsConsumerService.sendStockUnavailableNotification(
+                stockInput("ORD-006", "CUST-006", "customer006@example.com", "SKU-004", "SKU-003"));
+
+        var saved = notificationRepository.findAll().stream()
+                .filter(n -> "ORD-006".equals(n.getOrderId()) && n.getType() == NotificationType.STOCK_UNAVAILABLE)
+                .toList();
+        org.junit.jupiter.api.Assertions.assertEquals(1, saved.size());
+        org.junit.jupiter.api.Assertions.assertSame(saved.get(0), notification);
+        org.junit.jupiter.api.Assertions.assertNotNull(notification.getId());
+        org.junit.jupiter.api.Assertions.assertTrue(notification.getNotificationId().startsWith("NOT-"));
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.SENT, notification.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationType.STOCK_UNAVAILABLE, notification.getType());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationChannel.EMAIL, notification.getChannel());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-006", notification.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals("customer006@example.com", notification.getRecipient());
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("SKU-004", "SKU-003"), notification.getSkus());
+        org.junit.jupiter.api.Assertions.assertNotNull(notification.getSubject());
+        org.junit.jupiter.api.Assertions.assertTrue(notification.getBody().contains("SKU-004"));
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), notification.getCreatedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), notification.getSentAt());
+        org.junit.jupiter.api.Assertions.assertNull(notification.getFailedAt());
+        org.junit.jupiter.api.Assertions.assertNull(notification.getFailureReason());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.notifications.consumer.domain.events.StockUnavailableNotificationSent)
+                events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals(notification.getNotificationId(), event.getNotificationId());
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-006", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-006", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("SKU-004", "SKU-003"), event.getSkus());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationChannel.EMAIL, event.getChannel());
+        org.junit.jupiter.api.Assertions.assertEquals("customer006@example.com", event.getRecipient());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getSentAt());
+    }
+
+    @Test
+    void sendStockUnavailableNotificationRedeliveryIsNoOpTest() {
+        // ORD-020 (data/jpa/Notification/6.json): STOCK_UNAVAILABLE NOT-006 already SENT; StockUnavailable redelivered
+        var before = notificationRepository.findAll().size();
+
+        var notification = notificationsConsumerService.sendStockUnavailableNotification(
+                stockInput("ORD-020", "CUST-020", "customer020@example.com", "SKU-004"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(before, notificationRepository.findAll().size());
+        org.junit.jupiter.api.Assertions.assertEquals("NOT-006", notification.getNotificationId());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.SENT, notification.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T09:55:10Z"), notification.getSentAt());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void sendStockUnavailableIdempotencyIsPerTypeTest() {
+        // ORD-001 has an ORDER_CONFIRMATION (NOT-001), not a STOCK_UNAVAILABLE: the key is orderId AND type
+        var notification = notificationsConsumerService.sendStockUnavailableNotification(
+                stockInput("ORD-001", "CUST-001", "customer@example.com", "SKU-004"));
+
+        org.junit.jupiter.api.Assertions.assertNotEquals("NOT-001", notification.getNotificationId());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationType.STOCK_UNAVAILABLE, notification.getType());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.SENT, notification.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(1, context.eventPublisher().getEvents().size());
     }
 
     @Test
