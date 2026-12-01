@@ -252,10 +252,11 @@ review: [ ]
       tests: InventoryServiceTest
       done: grok grok-4.7
       blocked by: T-22
-- [/] T-31 bounded AFK Flow test orderCancelled by retries exhausted (pm_fail_always): three attempts, RETRY_EXHAUSTED, stock back, Order CANCELLED, OrderCancelledNotificationSent
+- [x] T-31 bounded AFK Flow test orderCancelled by retries exhausted (pm_fail_always): three attempts, RETRY_EXHAUSTED, stock back, Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:124-136, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:254-266
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
+      done: claude-sonnet sonnet
       blocked by: T-25, T-29, T-30
 
 ## S6 orderCancelled by fulfillment failed
@@ -287,7 +288,7 @@ review: [ ]
       tests: FulfillmentShippingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-11
-- [ ] T-36 bounded AFK Flow test orderCancelled by fulfillment failure (postal 00000): Fulfillment FAILED, Payment VOIDED, stock back, Order CANCELLED, OrderCancelledNotificationSent
+- [/] T-36 bounded AFK Flow test orderCancelled by fulfillment failure (postal 00000): Fulfillment FAILED, Payment VOIDED, stock back, Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:178-188, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:236-266
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
