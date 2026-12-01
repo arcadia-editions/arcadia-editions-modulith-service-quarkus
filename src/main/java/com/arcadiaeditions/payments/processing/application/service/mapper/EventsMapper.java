@@ -4,9 +4,11 @@ import com.arcadiaeditions.common.mappers.BaseMapper;
 import com.arcadiaeditions.payments.processing.application.port.driving.dto.*;
 import com.arcadiaeditions.payments.processing.domain.*;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 
 @Mapper(componentModel = "cdi", uses = BaseMapper.class)
 public interface EventsMapper {
+    @Mapping(target = "reason", source = "failureReason")
     com.arcadiaeditions.payments.processing.domain.event.PaymentDeclined asPaymentDeclined(Payment payment);
 
     com.arcadiaeditions.payments.processing.domain.event.PaymentRetryExhausted asPaymentRetryExhausted(Payment payment);
