@@ -23,6 +23,8 @@ public interface EventsMapper {
 
     com.arcadiaeditions.payments.processing.domain.event.PaymentVoided asPaymentVoided(Payment payment);
 
+    @Mapping(target = "reason", source = "failureReason")
+    @Mapping(target = "failedAt", source = "voidFailedAt")
     com.arcadiaeditions.payments.processing.domain.event.PaymentVoidFailed asPaymentVoidFailed(Payment payment);
 
     @Mapping(target = "reason", source = "failureReason")
