@@ -1,10 +1,12 @@
 # PlaceOrderFlow: tasks
 
 flow: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl
-baseline:
+baseline: baseline/place-order-flow-1
 branch: afk/place-order-flow
 
-<!-- Built by zenwave-tasks-from-code-and-models on 2026-12-01 from the Quarkus code generated with zenwave-quarkus
+<!-- Baseline place-order-flow-1 models: ../arcadia-editions-modulith-api release/service-all/v0.10.3 (2acc3a5),
+     ../arcadia-editions-architecture 8565e79 (place-order-flow.zfl unchanged since 55b4a30).
+     Built by zenwave-tasks-from-code-and-models on 2026-12-01 from the Quarkus code generated with zenwave-quarkus
      templates (quarkus-backend-application 2.10.0-SNAPSHOT) from models service-all 0.10.3, lint clean, packaged copy
      equal to ../arcadia-editions-modulith-api. Every flow command is a generated stub (TODO bodies, "emit every
      alternative" shape, no aggregate loaded); repositories have no custom finders (each task adds the ones it needs,
