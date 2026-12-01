@@ -590,6 +590,48 @@ public class PaymentsProcessingServiceTest {
         org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
     }
 
+    @Test
+    void capturePaymentRefusedEndsCaptureFailedWithEventTest() {
+        // ORD-006: AUTHORIZED, pm_capture_fail, the processor refuses the capture
+        var captures = new java.util.concurrent.atomic.AtomicInteger();
+        var service = context.paymentsProcessingService(
+                capturesCounted(captures), com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var payment = service.capturePayment(new CapturePaymentInput().setOrderId("ORD-006"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.CAPTURE_FAILED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals("capture_rejected", payment.getFailureReason());
+        org.junit.jupiter.api.Assertions.assertNull(payment.getCapturedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(1, captures.get());
+        var stored = paymentRepository.findByOrderId("ORD-006").orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.CAPTURE_FAILED, stored.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals("capture_rejected", stored.getFailureReason());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentCaptureFailed) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-006", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(payment.getCustomerId(), event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals("capture_rejected", event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getFailedAt());
+    }
+
+    @Test
+    void capturePaymentRedeliveryOnCaptureFailedOrVoidedIsNoOpTest() {
+        // ORD-012: CAPTURE_FAILED, ORD-013: VOIDED
+        var captures = new java.util.concurrent.atomic.AtomicInteger();
+        var service = context.paymentsProcessingService(
+                capturesCounted(captures), com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var failed = service.capturePayment(new CapturePaymentInput().setOrderId("ORD-012"));
+        var voided = service.capturePayment(new CapturePaymentInput().setOrderId("ORD-013"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.CAPTURE_FAILED, failed.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.VOIDED, voided.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(0, captures.get());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
     private static VoidPaymentInput voidInput(String orderId) {
         return new VoidPaymentInput().setOrderId(orderId).setReason("FulfillmentFailed");
     }

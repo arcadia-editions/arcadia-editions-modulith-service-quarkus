@@ -302,8 +302,15 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
             payment = paymentRepository.save(payment);
             eventPublisher.onPaymentCaptured(eventsMapper.asPaymentCaptured(payment));
         } else {
-            // TODO T-13: CAPTURE_FAILED, emit PaymentCaptureFailed
-            throw new UnsupportedOperationException("capture refused: " + result.reason());
+            // the authorization stays held; PaymentCaptureFailed drives voidPayment
+            var failedAt = Instant.now(clock);
+            payment.setStatus(PaymentStatus.CAPTURE_FAILED);
+            payment.setFailureReason(result.reason());
+            payment = paymentRepository.save(payment);
+            eventPublisher.onPaymentCaptureFailed(eventsMapper
+                    .asPaymentCaptureFailed(payment)
+                    .setReason(result.reason())
+                    .setFailedAt(failedAt));
         }
         return payment;
     }
