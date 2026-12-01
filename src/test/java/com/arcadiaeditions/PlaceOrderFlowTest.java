@@ -384,6 +384,58 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         assertEquals(before, counters("SKU-002"));
     }
 
+    /** End orderCancelled by fulfillment failure (place-order-flow.zfl:178-188, 236-266): postal 00000 fails carrier_unavailable. */
+    @Test
+    void orderCancelled_startCheckoutWithFulfillmentFailure() throws Exception {
+        var before = counters("SKU-002");
+
+        var response = startCheckout(
+                "CUS-FLOW-007",
+                "flow.fulfillmentfailed@example.com",
+                "pm_ok",
+                "SKU-002",
+                1,
+                new BigDecimal("29.99"),
+                "00000");
+        assertEquals(201, response.statusCode(), response.body());
+        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
+        var sent = EventsRecorder.orderCancelledNotificationSent.get(orderId);
+        assertEquals("flow.fulfillmentfailed@example.com", sent.getRecipient());
+        assertEquals("PAYMENT_VOIDED", sent.getReason());
+        assertNotNull(sent.getSentAt());
+
+        var released = EventsRecorder.stockReleased.get(orderId);
+        assertNotNull(released, "StockReleased");
+        assertEquals(StockReleaseReason.PAYMENT_VOIDED, released.getReason());
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            var fulfillment = fulfillmentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(FulfillmentStatus.FAILED, fulfillment.getStatus());
+            assertEquals("carrier_unavailable", fulfillment.getFailureReason());
+
+            var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(PaymentStatus.VOIDED, payment.getStatus());
+
+            var reservations = stockReservationRepository.findByOrderId(orderId);
+            assertEquals(1, reservations.size());
+            assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+
+            var order = orderRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(OrderStatus.CANCELLED, order.getStatus());
+            assertEquals("PAYMENT_VOIDED", order.getCancellationReason());
+
+            var notification = notificationRepository
+                    .findByOrderIdAndType(orderId, NotificationType.ORDER_CANCELLED)
+                    .orElseThrow();
+            assertEquals(NotificationStatus.SENT, notification.getStatus());
+            return null;
+        }));
+        assertEquals(before, counters("SKU-002"));
+    }
+
     /** Bounded retry (place-order-flow.zfl:124-146): pm_fail_once fails the first authorization, then authorizes. */
     @Test
     void retry_paymentFailedOnceThenCompleted() throws Exception {
