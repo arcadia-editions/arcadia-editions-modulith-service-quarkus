@@ -25,12 +25,12 @@ branch: afk/place-order-flow
 ## S0 Baseline
 review: [ ]
 
-- [ ] T-01 mechanical AFK ArchitectureTest checks what this modulith is: the hexagonal and onion rules apply to the hexagonal module (com.arcadiaeditions.orders.checkout..), the "core does not depend on messaging or HTTP" rule to its core package; all three pass
+- [/] T-01 mechanical AFK ArchitectureTest checks what this modulith is: the hexagonal and onion rules apply to the hexagonal module (com.arcadiaeditions.orders.checkout..), the "core does not depend on messaging or HTTP" rule to its core package; all three pass
       tests: ArchitectureTest, JMoleculesArchitectureTest
-- [ ] T-02 mechanical AFK Repository updateTest asserts what was persisted (flush, clear, findById) with a fixed instant instead of Instant.now() (Notification, Order, Payment fail today on nanosecond rounding)
+- [/] T-02 mechanical AFK Repository updateTest asserts what was persisted (flush, clear, findById) with a fixed instant instead of Instant.now() (Notification, Order, Payment fail today on nanosecond rounding)
       test data: data.sql ORD-001
       tests: NotificationRepositoryIntegrationTest, OrderRepositoryIntegrationTest, PaymentRepositoryIntegrationTest
-- [ ] T-03 bounded AFK Shared config: a CDI producer of java.time.Clock (system UTC; fixed at 2026-10-14T10:00:00Z in tests and in every ServicesInMemoryConfig); @ConfigMapping FlowProperties (arcadia.payments.max-attempts 3, retry backoff PT5S/PT15S, processor timeout PT30S, reservation window PT10M); business ids PREFIX-UUID (ORD-, PAY-, FUL-, NOT-) in common
+- [/] T-03 bounded AFK Shared config: a CDI producer of java.time.Clock (system UTC; fixed at 2026-10-14T10:00:00Z in tests and in every ServicesInMemoryConfig); @ConfigMapping FlowProperties (arcadia.payments.max-attempts 3, retry backoff PT5S/PT15S, processor timeout PT30S, reservation window PT10M); business ids PREFIX-UUID (ORD-, PAY-, FUL-, NOT-) in common
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:59-69
       test data: data.sql header (fixed now)
       tests: OrdersCheckoutServiceTest, PaymentsProcessingServiceTest
