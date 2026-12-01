@@ -399,7 +399,7 @@ review: [x] PASS (claude-opus, reports/review-S10.md)
       blocked by: T-25, T-48
 
 ## S11 Polish
-review: [ ]
+review: [x] PASS (claude-opus fresh, reports/review-S11.md)
 
 - [x] T-50 bounded AFK getOrder read side: 200 with the order (data.sql id 1), 404 when absent, 400 for an invalid id, as OrdersCheckoutApiIntegrationTest expects
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:117, ../arcadia-editions-modulith-api/orders-checkout-openapi.yml
@@ -435,10 +435,12 @@ review: [ ]
       test data: data.sql ORD-016, ORD-007
       tests: PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S6.md (SHOULD FIX T-33)
+      done: claude-sonnet sonnet
 - [x] T-64 bounded AFK S8 review notes: the void-refused flow test asserts the ORD-026 end shape (Payment failureReason carrier_unavailable and voidFailedAt, PaymentVoidFailed reason and failedAt, Fulfillment failureReason, cancelFulfillment stayed a no-op) and uses its own customer id CUS-FLOW-009; the void-failed PaymentsProcessingServiceTest tests use a real reason (carrier_unavailable) and the VOID_FAILED redelivery test counts provider calls (0)
       tests: PlaceOrderFlowTest, PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S8.md (NOTES)
       blocked by: T-62, T-47
+      done: claude-sonnet sonnet
 - [x] T-65 advanced AFK Late authorization racing the reservation timer (timer commits first) must still void the payment: today confirmStockReservation reads lines without a lock, fails on @Version, confirmOrder rolls back with no OrderConfirmationRejected, the Payment stays AUTHORIZED forever. First a PlaceOrderFlowTest race test (pm_ok variant of race (c): authorization delivered after the timer releases); then the fix: lock the order reservation lines on read (PESSIMISTIC_WRITE custom finder used by confirmStockReservation, expireReservation, releaseStock), or treat the version failure as NOT_HELD; end state Payment VOIDED, one OrderCancelled, stock released once
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:148-164, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:236-245
       tests: PlaceOrderFlowTest, InventoryServiceTest, StockReservationRepositoryIntegrationTest
@@ -449,8 +451,6 @@ review: [ ]
       fixes: .zenwave/handoff/place-order-flow/reports/review-S9.md (NOTES standards)
       blocked by: T-65
       done: grok grok-4.7
-      done: claude-sonnet sonnet
-      done: claude-sonnet sonnet
 - [x] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-114, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-158
       tests: ModuleBoundariesTest
