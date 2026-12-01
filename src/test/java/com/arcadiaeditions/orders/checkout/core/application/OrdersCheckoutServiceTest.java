@@ -2,6 +2,7 @@ package com.arcadiaeditions.orders.checkout.core.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.arcadiaeditions.orders.checkout.config.*;
@@ -72,6 +73,45 @@ public class OrdersCheckoutServiceTest {
         // stock reserved: SKU-001 avail 9 -> 7
         var position = context.inventoryContext().inventoryPositionRepository().findBySku("SKU-001").orElseThrow();
         assertEquals(7, position.getAvailableQuantity());
+    }
+
+    @Test
+    void startOrderCheckoutUnavailablePersistsNothingAndEmitsStockUnavailableTest() {
+        var ordersBefore = orderRepository.findAll().size();
+        var input = new StartOrderCheckoutInput()
+                .setCustomerId("CUS-NEW")
+                .setCustomerEmail("new@example.com")
+                .setPaymentMethodId("pm_ok")
+                .setCurrency("EUR")
+                .addItems(new OrderItemInput().setSku("SKU-001").setQuantity(100).setUnitPrice(new java.math.BigDecimal("10.50")))
+                .addItems(new OrderItemInput().setSku("SKU-004").setQuantity(1).setUnitPrice(new java.math.BigDecimal("5.00")))
+                .addItems(new OrderItemInput().setSku("SKU-002").setQuantity(1).setUnitPrice(new java.math.BigDecimal("5.00")))
+                .setShippingAddress(new ShippingAddressInput()
+                        .setName("Ada")
+                        .setLine1("Calle 1")
+                        .setCity("Madrid")
+                        .setPostalCode("28001")
+                        .setCountry("ES"));
+
+        var thrown = assertThrows(StockUnavailableException.class, () -> ordersCheckoutService.startOrderCheckout(input));
+
+        assertEquals(ordersBefore, orderRepository.findAll().size());
+        var events = context.eventPublisher().getEvents();
+        assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.orders.checkout.core.domain.events.StockUnavailable) events.get(0);
+        assertTrue(event.getOrderId().startsWith("ORD-"));
+        assertEquals(event.getOrderId(), thrown.getEvent().getOrderId());
+        assertEquals("CUS-NEW", event.getCustomerId());
+        assertEquals("new@example.com", event.getCustomerEmail());
+        assertEquals(2, event.getUnavailableItems().size());
+        var sku001 = event.getUnavailableItems().stream().filter(i -> i.getSku().equals("SKU-001")).findFirst().orElseThrow();
+        assertEquals(100, sku001.getRequestedQuantity());
+        assertEquals(9, sku001.getAvailableQuantity());
+        var sku004 = event.getUnavailableItems().stream().filter(i -> i.getSku().equals("SKU-004")).findFirst().orElseThrow();
+        assertEquals(0, sku004.getAvailableQuantity());
+        // nothing reserved
+        var position = context.inventoryContext().inventoryPositionRepository().findBySku("SKU-002").orElseThrow();
+        assertEquals(20, position.getAvailableQuantity());
     }
 
     @Test

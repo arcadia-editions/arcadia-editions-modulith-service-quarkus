@@ -22,6 +22,12 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
     @TestHTTPResource
     URI endpoint;
 
+    @jakarta.inject.Inject
+    com.arcadiaeditions.orders.checkout.core.outbound.jpa.OrderRepository orderRepository;
+
+    @jakarta.inject.Inject
+    com.arcadiaeditions.notifications.consumer.repository.jpa.NotificationRepository notificationRepository;
+
 
 
         /**
@@ -113,27 +119,26 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
         void testStartOrderCheckout_409() throws Exception {
         var requestBody = """
             {
-              "customerId" : "customerId-4eai42",
-              "customerEmail" : "timika.swaniawski@gmail.co",
-              "paymentMethodId" : "paymentMethodId-2fla9urriu",
-              "currency" : "currency-ecl1jpr84zb9dsyvo",
+              "customerId" : "CUS-409",
+              "customerEmail" : "stock.unavailable@example.com",
+              "paymentMethodId" : "pm_ok",
+              "currency" : "EUR",
               "items" : [ {
-                "sku" : "sku-w1r2oemfbhie7ui7b",
-                "quantity" : 97,
+                "sku" : "SKU-001",
+                "quantity" : 100,
                 "unitPrice" : 28
               } ],
               "shippingAddress" : {
-                "name" : "name-sj0hsak4mxma07sb09ewf",
-                "line1" : "line1-jmdn0scpk9",
-                "line2" : "line2-t71b50cth",
-                "city" : "West Nada",
-                "region" : "region-oyqn93aubawsc9lcy23",
-                "postalCode" : "postalCode-skxawm30428mq31",
-                "country" : "Kiribati"
+                "name" : "Ada",
+                "line1" : "Calle 1",
+                "city" : "Madrid",
+                "postalCode" : "28001",
+                "country" : "ES"
               }
             }
         """;
-                var path = "/orders/start-checkout";
+        var path = "/orders/start-checkout";
+        var ordersBefore = orderRepository.findAll().size();
         var httpResponse = httpClient.send(
             java.net.http.HttpRequest.newBuilder()
                 .uri(resourceUri(endpoint, path))
@@ -144,7 +149,35 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
             java.net.http.HttpResponse.BodyHandlers.ofString()
         );
         Assertions.assertEquals(409, httpResponse.statusCode());
+        Assertions.assertTrue(httpResponse.headers().firstValue("Content-Type").orElse("").startsWith("application/json"));
+        var problem = new com.fasterxml.jackson.databind.ObjectMapper().readTree(httpResponse.body());
+        Assertions.assertEquals(2, problem.size());
+        var orderId = problem.get("orderId").asText();
+        Assertions.assertTrue(orderId.startsWith("ORD-"));
+        Assertions.assertEquals(1, problem.get("unavailableItems").size());
+        var item = problem.get("unavailableItems").get(0);
+        Assertions.assertEquals("SKU-001", item.get("sku").asText());
+        Assertions.assertEquals(3, item.size());
+        Assertions.assertEquals(100, item.get("requestedQuantity").asInt());
+        // SKU-001 avail 9 at baseline, less what other tests of the class reserved
+        Assertions.assertTrue(item.get("availableQuantity").asInt() <= 9);
 
+        // nothing persisted
+        Assertions.assertEquals(ordersBefore, orderRepository.findAll().size());
+
+        // StockUnavailable still reaches the notification listener: the transaction committed (no rollback)
+        var deadline = System.currentTimeMillis() + 10_000;
+        java.util.Optional<com.arcadiaeditions.notifications.consumer.domain.Notification> notification =
+            java.util.Optional.empty();
+        while (notification.isEmpty() && System.currentTimeMillis() < deadline) {
+            notification = notificationRepository.findByOrderIdAndType(
+                orderId, com.arcadiaeditions.notifications.consumer.domain.NotificationType.STOCK_UNAVAILABLE);
+            if (notification.isEmpty()) {
+                Thread.sleep(100);
+            }
+        }
+        Assertions.assertTrue(notification.isPresent(), "StockUnavailable notification not created");
+        Assertions.assertEquals("stock.unavailable@example.com", notification.get().getRecipient());
         }
 
         /**
