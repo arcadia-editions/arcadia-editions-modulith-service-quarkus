@@ -277,7 +277,64 @@ public class PaymentsProcessingServiceTest {
     }
 
     @Test
-    void retryPaymentTest() { // TODO: implement this test
+    void retryPaymentTest() {
+        // ORD-008 (data/jpa/Payment/8.json): FAILED a1, below the limit: retried, stays FAILED, attemptCount untouched
+        var payment = paymentsProcessingService.retryPayment(
+                new RetryPaymentInput().setOrderId("ORD-008").setAttemptCount(1));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(1, payment.getAttemptCount());
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentRetried) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-008", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-008", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(1, event.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getRetriedAt());
+    }
+
+    @Test
+    void retryPaymentExhaustedTest() {
+        // ORD-009 (data/jpa/Payment/9.json): FAILED a3, at the limit: RETRY_EXHAUSTED
+        var payment = paymentsProcessingService.retryPayment(
+                new RetryPaymentInput().setOrderId("ORD-009").setAttemptCount(3));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.RETRY_EXHAUSTED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(3, payment.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                PaymentStatus.RETRY_EXHAUSTED,
+                paymentRepository.findByOrderId("ORD-009").orElseThrow().getStatus());
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentRetryExhausted) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-009", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-009", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(3, event.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals("processor_unavailable", event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getExhaustedAt());
+    }
+
+    @Test
+    void retryPaymentNoPaymentTest() {
+        var payment = paymentsProcessingService.retryPayment(
+                new RetryPaymentInput().setOrderId("ORD-404").setAttemptCount(1));
+
+        org.junit.jupiter.api.Assertions.assertNull(payment);
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void retryPaymentRedeliveryIsNoOpTest() {
+        // ORD-011: already RETRY_EXHAUSTED (redelivery); ORD-008 with a stale attempt count (a2 != a1)
+        var exhausted = paymentsProcessingService.retryPayment(
+                new RetryPaymentInput().setOrderId("ORD-011").setAttemptCount(3));
+        var stale = paymentsProcessingService.retryPayment(
+                new RetryPaymentInput().setOrderId("ORD-008").setAttemptCount(2));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.RETRY_EXHAUSTED, exhausted.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.FAILED, stale.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(1, stale.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
     }
 
     /** The stand-in processor, counting capture calls. */
