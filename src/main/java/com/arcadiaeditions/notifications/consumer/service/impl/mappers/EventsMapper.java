@@ -7,6 +7,7 @@ import org.mapstruct.Mapper;
 
 @Mapper(componentModel = "cdi", uses = BaseMapper.class)
 public interface EventsMapper {
+    @org.mapstruct.Mapping(target = "reason", source = "failureReason")
     com.arcadiaeditions.notifications.consumer.domain.events.NotificationDeliveryFailed asNotificationDeliveryFailed(
             Notification notification);
 
