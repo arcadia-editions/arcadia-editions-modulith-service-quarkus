@@ -21,4 +21,6 @@ public interface OrderRepository {
     List<Order> findAll();
 
     List<Order> findAll(int page, int size);
+
+    java.util.Optional<Order> findByOrderId(String orderId);
 }

@@ -11,6 +11,8 @@ import com.arcadiaeditions.catalog.inventory.service.InventoryService;
 import com.arcadiaeditions.catalog.inventory.service.dtos.ReserveStockInput;
 import com.arcadiaeditions.catalog.inventory.service.dtos.ReserveStockItemInput;
 import com.arcadiaeditions.catalog.inventory.domain.ReserveStockOutcome;
+import com.arcadiaeditions.catalog.inventory.domain.ConfirmStockReservationOutcome;
+import com.arcadiaeditions.catalog.inventory.service.dtos.ConfirmStockReservationInput;
 import com.arcadiaeditions.common.BusinessIds;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -89,23 +91,31 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
 
     @Override
     public Order confirmOrder(ConfirmOrderInput input) {
-        // TODO: call CatalogInventoryZdl InventoryService.confirmStockReservation(ConfirmStockReservationInput) ->
-        // ConfirmStockReservationResult
-        //       then emit one of: StockReservationConfirmed
 
         log.debug("Request confirmOrder: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the Order this transition applies to, e.g. by a correlation key in the input
-        Order foundOrder = java.util.List.<Order>of().stream()
-                .findFirst()
+        Order foundOrder = orderRepository
+                .findByOrderId(input.getOrderId())
                 .orElseThrow(() -> new java.util.NoSuchElementException("Order not found"));
+        if (foundOrder.getStatus() == OrderStatus.CONFIRMED) {
+            // redelivery: no-op, no event
+            return foundOrder;
+        }
+        if (foundOrder.getStatus() == OrderStatus.CANCELLED) {
+            // TODO T-46: order-cancelled branch (OrderConfirmationRejected)
+            throw new UnsupportedOperationException("order-cancelled branch not implemented yet (T-46)");
+        }
         OrderTransitions.ensureCanConfirmOrder(foundOrder);
-        ordersCheckoutServiceMapper.update(foundOrder, input);
+        var result = inventoryService.confirmStockReservation(
+                new ConfirmStockReservationInput().setOrderId(foundOrder.getOrderId()));
+        if (result.getOutcome() != ConfirmStockReservationOutcome.CONFIRMED) {
+            // TODO T-46: stock-not-held branch (OrderConfirmationRejected)
+            throw new UnsupportedOperationException("stock-not-held branch not implemented yet (T-46)");
+        }
         foundOrder.setStatus(OrderStatus.CONFIRMED);
+        foundOrder.setConfirmedAt(Instant.now(clock));
         var saved = orderRepository.save(foundOrder);
-        // emit events
         eventPublisher.onOrderConfirmed(eventsMapper.asOrderConfirmed(saved));
-        eventPublisher.onOrderConfirmationRejected(eventsMapper.asOrderConfirmationRejected(saved));
         return saved;
     }
 
