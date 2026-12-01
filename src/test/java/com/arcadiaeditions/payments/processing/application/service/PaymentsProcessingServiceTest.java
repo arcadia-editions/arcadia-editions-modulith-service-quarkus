@@ -226,8 +226,60 @@ public class PaymentsProcessingServiceTest {
     void retryPaymentTest() { // TODO: implement this test
     }
 
+    /** The stand-in processor, counting capture calls. */
+    static PaymentProvider capturesCounted(java.util.concurrent.atomic.AtomicInteger captures) {
+        return new StandInPaymentProvider() {
+            @Override
+            public CaptureResult capture(CaptureRequest request) {
+                captures.incrementAndGet();
+                return super.capture(request);
+            }
+        };
+    }
+
     @Test
-    void capturePaymentTest() { // TODO: implement this test
+    void capturePaymentTest() {
+        // ORD-003 (data/jpa/Payment/3.json): AUTHORIZED, pm_ok. ORD-006 is pm_capture_fail: its capture is refused
+        var captures = new java.util.concurrent.atomic.AtomicInteger();
+        var service = context.paymentsProcessingService(
+                capturesCounted(captures), com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var payment = service.capturePayment(new CapturePaymentInput().setOrderId("ORD-003"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.CAPTURED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), payment.getCapturedAt());
+        org.junit.jupiter.api.Assertions.assertEquals("STANDIN-ORD-003", payment.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals(1, captures.get());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                PaymentStatus.CAPTURED,
+                paymentRepository.findByOrderId("ORD-003").orElseThrow().getStatus());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentCaptured) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-003", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-003", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals("customer003@example.com", event.getCustomerEmail());
+        org.junit.jupiter.api.Assertions.assertEquals(0, new java.math.BigDecimal("59.90").compareTo(event.getAmount()));
+        org.junit.jupiter.api.Assertions.assertEquals("EUR", event.getCurrency());
+        org.junit.jupiter.api.Assertions.assertEquals("STANDIN-ORD-003", event.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getCapturedAt());
+    }
+
+    @Test
+    void capturePaymentRedeliveryIsNoOpTest() {
+        // ORD-001: already CAPTURED
+        var captures = new java.util.concurrent.atomic.AtomicInteger();
+        var service = context.paymentsProcessingService(
+                capturesCounted(captures), com.arcadiaeditions.common.TestFlowProperties.defaults());
+        var before = paymentRepository.findByOrderId("ORD-001").orElseThrow().getCapturedAt();
+
+        var payment = service.capturePayment(new CapturePaymentInput().setOrderId("ORD-001"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.CAPTURED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(before, payment.getCapturedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(0, captures.get());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
     }
 
     @Test
