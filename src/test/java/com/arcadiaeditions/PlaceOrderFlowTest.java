@@ -4,6 +4,8 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.arcadiaeditions.catalog.inventory.domain.ReservationStatus;
+import com.arcadiaeditions.catalog.inventory.domain.StockReleaseReason;
+import com.arcadiaeditions.catalog.inventory.domain.events.StockReleased;
 import com.arcadiaeditions.catalog.inventory.repository.jpa.InventoryPositionRepository;
 import com.arcadiaeditions.catalog.inventory.repository.jpa.StockReservationRepository;
 import com.arcadiaeditions.common.BaseQuarkusHttpTest;
@@ -13,6 +15,7 @@ import com.arcadiaeditions.fulfillment.shipping.PaymentNotCapturedException;
 import com.arcadiaeditions.fulfillment.shipping.domain.FulfillmentStatus;
 import com.arcadiaeditions.notifications.consumer.domain.NotificationStatus;
 import com.arcadiaeditions.notifications.consumer.domain.NotificationType;
+import com.arcadiaeditions.notifications.consumer.domain.events.OrderCancelledNotificationSent;
 import com.arcadiaeditions.notifications.consumer.domain.events.OrderConfirmationSent;
 import com.arcadiaeditions.notifications.consumer.domain.events.StockUnavailableNotificationSent;
 import com.arcadiaeditions.notifications.consumer.repository.jpa.NotificationRepository;
@@ -151,6 +154,18 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
         static final Map<String, StockUnavailableNotificationSent> stockUnavailableNotificationSent =
                 new ConcurrentHashMap<>();
+
+        static final Map<String, StockReleased> stockReleased = new ConcurrentHashMap<>();
+        static final Map<String, OrderCancelledNotificationSent> orderCancelledNotificationSent =
+                new ConcurrentHashMap<>();
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) StockReleased event) {
+            stockReleased.put(event.getOrderId(), event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) OrderCancelledNotificationSent event) {
+            orderCancelledNotificationSent.put(event.getOrderId(), event);
+        }
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) StockUnavailableNotificationSent event) {
             stockUnavailableNotificationSent.put(event.getOrderId(), event);
@@ -351,6 +366,79 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             assertEquals(NotificationStatus.SENT, notification.getStatus());
             return null;
         });
+        assertEquals(before, counters.get());
+    }
+
+    /** End orderCancelled (place-order-flow.zfl:340-345) by decline: pm_decline makes the stand-in decline. */
+    @Test
+    void orderCancelled_startCheckoutWithDeclinedPayment() throws Exception {
+        var requestBody = """
+            {
+              "customerId": "CUS-FLOW-002",
+              "customerEmail": "flow.declined@example.com",
+              "paymentMethodId": "pm_decline",
+              "currency": "EUR",
+              "items": [ { "sku": "SKU-002", "quantity": 1, "unitPrice": 29.99 } ],
+              "shippingAddress": {
+                "name": "Flow Customer",
+                "line1": "Calle Mayor 1",
+                "line2": "2B",
+                "city": "Madrid",
+                "region": "Madrid",
+                "postalCode": "28099",
+                "country": "ES"
+              }
+            }
+            """;
+        record Counters(int available, int reserved, int sold) {}
+        Supplier<Counters> counters = () -> inNewTransaction(() -> {
+            var p = inventoryPositionRepository.findBySku("SKU-002").orElseThrow();
+            return new Counters(p.getAvailableQuantity(), p.getReservedQuantity(), p.getSoldQuantity());
+        });
+        var before = counters.get();
+
+        var response = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(resourceUri(endpoint, "/orders/start-checkout"))
+                        .header("Accept", "application/json")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(201, response.statusCode(), response.body());
+        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+        assertTrue(orderId.startsWith("ORD-"), orderId);
+
+        // end orderCancelled: OrderCancelledNotificationSent
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
+        var sent = EventsRecorder.orderCancelledNotificationSent.get(orderId);
+        assertEquals("flow.declined@example.com", sent.getRecipient());
+        assertNotNull(sent.getSentAt());
+
+        var released = EventsRecorder.stockReleased.get(orderId);
+        assertNotNull(released, "StockReleased");
+        assertEquals(StockReleaseReason.PAYMENT_DECLINED, released.getReason());
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(PaymentStatus.DECLINED, payment.getStatus());
+            assertEquals("card_declined", payment.getFailureReason());
+
+            var reservations = stockReservationRepository.findByOrderId(orderId);
+            assertEquals(1, reservations.size());
+            assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+
+            var order = orderRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(OrderStatus.CANCELLED, order.getStatus());
+            assertEquals("PAYMENT_DECLINED", order.getCancellationReason());
+
+            var notification = notificationRepository
+                    .findByOrderIdAndType(orderId, NotificationType.ORDER_CANCELLED)
+                    .orElseThrow();
+            assertEquals(NotificationStatus.SENT, notification.getStatus());
+            return null;
+        }));
         assertEquals(before, counters.get());
     }
 
