@@ -19,6 +19,8 @@ public interface EventsMapper {
 
     com.arcadiaeditions.payments.processing.domain.event.PaymentRetried asPaymentRetried(Payment payment);
 
+    @Mapping(target = "reason", source = "failureReason")
+    @Mapping(target = "failedAt", ignore = true) // set by capturePayment: the capture failure time
     com.arcadiaeditions.payments.processing.domain.event.PaymentCaptureFailed asPaymentCaptureFailed(Payment payment);
 
     com.arcadiaeditions.payments.processing.domain.event.PaymentVoided asPaymentVoided(Payment payment);

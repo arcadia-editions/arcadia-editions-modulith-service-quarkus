@@ -332,6 +332,7 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
             log.debug("voidPayment no-op, payment of order {} is {}", input.getOrderId(), payment.getStatus());
             return payment;
         }
+        var wasAuthorized = payment.getStatus() == PaymentStatus.AUTHORIZED;
         PaymentTransitions.ensureCanVoidPayment(payment);
         var result = paymentProvider.voidAuthorization(new PaymentProvider.VoidRequest(
                 payment.getOrderId(),
@@ -351,7 +352,11 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
         }
         payment.setStatus(PaymentStatus.VOIDED);
         payment.setVoidedAt(Instant.now(clock));
-        payment = paymentRepository.save(payment);
+        if (wasAuthorized) {
+            // voided after a successful authorization: the void reason is kept; after CAPTURE_FAILED the capture failure reason stays
+            payment.setFailureReason(input.getReason());
+        }
+        payment =paymentRepository.save(payment);
         eventPublisher.onPaymentVoided(
                 eventsMapper.asPaymentVoided(payment).setReason(input.getReason()));
         return payment;
