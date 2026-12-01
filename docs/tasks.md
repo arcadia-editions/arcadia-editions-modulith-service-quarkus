@@ -83,10 +83,11 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-06
-- [/] T-10 bounded AFK confirmOrder confirmed branch: load the Order by orderId, call confirmStockReservation, CREATED to CONFIRMED with confirmedAt, emit OrderConfirmed with items and shipping address; redelivery on an Order already CONFIRMED returns it, no event
+- [x] T-10 bounded AFK confirmOrder confirmed branch: load the Order by orderId, call confirmStockReservation, CREATED to CONFIRMED with confirmedAt, emit OrderConfirmed with items and shipping address; redelivery on an Order already CONFIRMED returns it, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:148-164, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:106-109, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:145-164
       test data: data.sql ORD-003, ORD-004
       tests: OrdersCheckoutServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-07, T-09
 - [x] T-11 advanced AFK scheduleFulfillment scheduled branch: idempotent by orderId (an existing Fulfillment is returned, no event), FulfillmentDecision port with a stand-in adapter (postal code 00000 fails carrier_unavailable), Fulfillment SCHEDULED with a FUL id, emit FulfillmentScheduled
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:178-188, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:98-103
@@ -118,7 +119,7 @@ review: [ ]
       tests: NotificationsConsumerServiceTest
       done: claude-opus opus
       blocked by: T-03
-- [ ] T-16 advanced AFK Flow test completed: POST start-checkout (SKU-001) to OrderConfirmationSent; the Payment passes through AUTHORIZATION_REQUESTED before AUTHORIZED, the Fulfillment records paymentCapturedAt, markReadyToShip works only after it
+- [/] T-16 advanced AFK Flow test completed: POST start-checkout (SKU-001) to OrderConfirmationSent; the Payment passes through AUTHORIZATION_REQUESTED before AUTHORIZED, the Fulfillment records paymentCapturedAt, markReadyToShip works only after it
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:336-345
       test data: data.sql SKU-001, ORD-001
       tests: PlaceOrderFlowTest
@@ -135,7 +136,7 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-06
-- [ ] T-18 bounded AFK startOrderCheckout unavailable branch: the Order is not persisted, emit StockUnavailable with a generated orderId as correlation id, answer 409 with the unavailable items
+- [/] T-18 bounded AFK startOrderCheckout unavailable branch: the Order is not persisted, emit StockUnavailable with a generated orderId as correlation id, answer 409 with the unavailable items
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:72-93, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-100, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:133-143
       test data: data.sql SKU-004, SKU-001 quantity 100
       tests: OrdersCheckoutServiceTest, OrdersCheckoutApiIntegrationTest
@@ -184,7 +185,12 @@ review: [ ]
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:340-345
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
-      blocked by: T-16, T-21, T-22, T-23, T-24
+      blocked by: T-16, T-21, T-22, T-23, T-24, T-54
+- [/] T-54 mechanical AFK releaseStock on PaymentDeclined: the inventory listener mapper (PaymentsProcessingEventsListenerMapper) sets reason PAYMENT_DECLINED from the event type, not Enum.valueOf of the free-text reason (card_declined throws today; found by T-30)
+      model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
+      test data: data.sql ORD-010
+      tests: InventoryServiceTest
+      blocked by: T-30
 
 ## S4 payment retried, then completed
 path: OrderCreated > authorizePayment[failed] > PaymentFailed > retryPayment[retried] > PaymentRetried
@@ -220,10 +226,11 @@ path: ... > retryPayment[retry-exhausted] > PaymentRetryExhausted > releaseStock
       > sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [/] T-30 mechanical AFK releaseStock on PaymentRetryExhausted: releaseReason PAYMENT_RETRY_EXHAUSTED
+- [x] T-30 mechanical AFK releaseStock on PaymentRetryExhausted: releaseReason PAYMENT_RETRY_EXHAUSTED
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
       test data: data.sql ORD-011
       tests: InventoryServiceTest
+      done: grok grok-4.7
       blocked by: T-22
 - [ ] T-31 bounded AFK Flow test orderCancelled by retries exhausted (pm_fail_always): three attempts, RETRY_EXHAUSTED, stock back, Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:124-136, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:254-266
@@ -287,10 +294,11 @@ path: FulfillmentFailed > voidPayment[void-failed] > PaymentVoidFailed > release
       > sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [/] T-39 bounded AFK voidPayment void-failed branch: the provider refuses (stand-in pm_void_fail): VOID_FAILED with voidFailedAt, failureReason keeps the void reason, emit PaymentVoidFailed; redelivery on VOID_FAILED is a no-op
+- [x] T-39 bounded AFK voidPayment void-failed branch: the provider refuses (stand-in pm_void_fail): VOID_FAILED with voidFailedAt, failureReason keeps the void reason, emit PaymentVoidFailed; redelivery on VOID_FAILED is a no-op
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:241-252, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:160-164, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:246-252
       test data: data.sql ORD-025, ORD-026
       tests: PaymentsProcessingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-33
 - [ ] T-40 mechanical AFK releaseStock on PaymentVoidFailed: releaseReason PAYMENT_VOID_FAILED
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
