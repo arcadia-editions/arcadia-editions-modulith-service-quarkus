@@ -148,6 +148,36 @@ public class OrdersCheckoutServiceTest {
     }
 
     @Test
+    void confirmOrderOnCancelledEmitsOrderConfirmationRejectedOrderCancelledTest() {
+        var order = ordersCheckoutService.confirmOrder(new ConfirmOrderInput().setOrderId("ORD-021"));
+
+        assertEquals(OrderStatus.CANCELLED, order.getStatus());
+        assertEquals(null, order.getConfirmedAt());
+        assertEquals(OrderStatus.CANCELLED, orderRepository.findByOrderId("ORD-021").orElseThrow().getStatus());
+        assertRejected("ORD-021", "CUST-021", "ORDER_CANCELLED");
+    }
+
+    @Test
+    void confirmOrderStockNotHeldEmitsOrderConfirmationRejectedStockNotHeldTest() {
+        var order = ordersCheckoutService.confirmOrder(new ConfirmOrderInput().setOrderId("ORD-022"));
+
+        assertEquals(OrderStatus.CREATED, order.getStatus());
+        assertEquals(null, order.getConfirmedAt());
+        assertEquals(OrderStatus.CREATED, orderRepository.findByOrderId("ORD-022").orElseThrow().getStatus());
+        assertRejected("ORD-022", "CUST-022", "STOCK_NOT_HELD");
+    }
+
+    private void assertRejected(String orderId, String customerId, String reason) {
+        var events = context.eventPublisher().getEvents();
+        assertEquals(1, events.size());
+        var rejected = (com.arcadiaeditions.orders.checkout.core.domain.events.OrderConfirmationRejected) events.get(0);
+        assertEquals(orderId, rejected.getOrderId());
+        assertEquals(customerId, rejected.getCustomerId());
+        assertEquals(reason, rejected.getReason());
+        assertEquals(Instant.parse("2026-10-14T10:00:00Z"), rejected.getRejectedAt());
+    }
+
+    @Test
     void confirmOrderUnknownOrderNotFoundTest() {
         org.junit.jupiter.api.Assertions.assertThrows(
                 java.util.NoSuchElementException.class,

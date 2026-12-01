@@ -107,21 +107,28 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
             return foundOrder;
         }
         if (foundOrder.getStatus() == OrderStatus.CANCELLED) {
-            // TODO T-46: order-cancelled branch (OrderConfirmationRejected)
-            throw new UnsupportedOperationException("order-cancelled branch not implemented yet (T-46)");
+            rejectConfirmation(foundOrder, "ORDER_CANCELLED");
+            return foundOrder;
         }
         OrderTransitions.ensureCanConfirmOrder(foundOrder);
         var result = inventoryService.confirmStockReservation(
                 new ConfirmStockReservationInput().setOrderId(foundOrder.getOrderId()));
         if (result.getOutcome() != ConfirmStockReservationOutcome.CONFIRMED) {
-            // TODO T-46: stock-not-held branch (OrderConfirmationRejected)
-            throw new UnsupportedOperationException("stock-not-held branch not implemented yet (T-46)");
+            rejectConfirmation(foundOrder, "STOCK_NOT_HELD");
+            return foundOrder;
         }
         foundOrder.setStatus(OrderStatus.CONFIRMED);
         foundOrder.setConfirmedAt(Instant.now(clock));
         var saved = orderRepository.save(foundOrder);
         eventPublisher.onOrderConfirmed(eventsMapper.asOrderConfirmed(saved));
         return saved;
+    }
+
+    private void rejectConfirmation(Order order, String reason) {
+        var event = eventsMapper.asOrderConfirmationRejected(order);
+        event.setReason(reason);
+        event.setRejectedAt(Instant.now(clock));
+        eventPublisher.onOrderConfirmationRejected(event);
     }
 
     @Override
