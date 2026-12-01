@@ -356,7 +356,7 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
             // voided after a successful authorization: the void reason is kept; after CAPTURE_FAILED the capture failure reason stays
             payment.setFailureReason(input.getReason());
         }
-        payment =paymentRepository.save(payment);
+        payment = paymentRepository.save(payment);
         eventPublisher.onPaymentVoided(
                 eventsMapper.asPaymentVoided(payment).setReason(input.getReason()));
         return payment;

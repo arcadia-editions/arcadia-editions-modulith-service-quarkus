@@ -93,7 +93,9 @@ import org.junit.jupiter.api.Test;
  * failed authorization and a retry), stockGone (StockUnavailableNotificationSent, SKU sold out) and orderCancelled
  * (OrderCancelledNotificationSent) by decline (PAYMENT_DECLINED), fulfillment failure (PAYMENT_VOIDED), void refused
  * (PAYMENT_VOID_FAILED), capture failure (PAYMENT_VOIDED), retries exhausted (PAYMENT_RETRY_EXHAUSTED) and reservation expired
- * (RESERVATION_EXPIRED: no payment, and a late authorization voided after it; a decline racing the timer releases once). POST start-checkout follows the in-process events (completed: OrderCreated,
+ * (RESERVATION_EXPIRED: no payment, and a late authorization voided after it; a decline racing the timer releases once),
+ * and notificationFailed (NotificationDeliveryFailed, mailbox_unavailable, when the cancellation notice cannot be
+ * delivered). POST start-checkout follows the in-process events (completed: OrderCreated,
  * PaymentAuthorized, OrderConfirmed, FulfillmentScheduled, PaymentCaptured) to the end event.
  * Listeners run asynchronously after commit (board T-05): repository state is read with Awaitility, each read in its
  * own transaction. Not transactional: every step commits.
@@ -411,10 +413,13 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         static final Map<String, OrderCancelledNotificationSent> orderCancelledNotificationSent =
                 new ConcurrentHashMap<>();
 
-        static final Map<String, NotificationDeliveryFailed> notificationDeliveryFailed = new ConcurrentHashMap<>();
+        static final Map<String, java.util.List<NotificationDeliveryFailed>> notificationDeliveryFailed =
+                new ConcurrentHashMap<>();
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) NotificationDeliveryFailed event) {
-            notificationDeliveryFailed.put(event.getOrderId(), event);
+            notificationDeliveryFailed
+                    .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(event);
         }
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentFailed event) {
@@ -616,6 +621,11 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         var body = objectMapper.readTree(response.body());
         var orderId = body.path("orderId").asText();
         assertFalse(orderId.isBlank(), response.body());
+        var unavailableItems = body.path("unavailableItems");
+        assertEquals(1, unavailableItems.size(), response.body());
+        assertEquals("SKU-004", unavailableItems.get(0).path("sku").asText());
+        assertEquals(1, unavailableItems.get(0).path("requestedQuantity").asInt());
+        assertEquals(0, unavailableItems.get(0).path("availableQuantity").asInt());
 
         // end stockGone: StockUnavailableNotificationSent
         await().atMost(Duration.ofSeconds(30))
@@ -695,10 +705,12 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
         await().atMost(Duration.ofSeconds(30))
                 .until(() -> EventsRecorder.notificationDeliveryFailed.containsKey(orderId));
-        var failed = EventsRecorder.notificationDeliveryFailed.get(orderId);
+        var failedAll = EventsRecorder.notificationDeliveryFailed.get(orderId);
+        assertEquals(1, failedAll.size(), "one NotificationDeliveryFailed");
+        var failed = failedAll.get(0);
         assertEquals(NotificationType.ORDER_CANCELLED, failed.getType());
         assertEquals("flow.nomail@fail.invalid", failed.getRecipient());
-        assertNotNull(failed.getReason());
+        assertEquals("mailbox_unavailable", failed.getReason());
         assertNotNull(failed.getFailedAt());
         assertFalse(EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
 
