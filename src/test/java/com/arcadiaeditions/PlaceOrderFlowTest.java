@@ -27,6 +27,8 @@ import com.arcadiaeditions.payments.processing.application.port.driven.provider.
 import com.arcadiaeditions.payments.processing.domain.PaymentStatus;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptured;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentFailed;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentRetried;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.common.http.TestHTTPEndpoint;
@@ -41,6 +43,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.event.TransactionPhase;
 import jakarta.inject.Inject;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -56,8 +59,10 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.Test;
 
 /**
- * PlaceOrderFlow, end "completed" (place-order-flow.zfl:336-345): POST start-checkout follows the in-process events
- * (OrderCreated, PaymentAuthorized, OrderConfirmed, FulfillmentScheduled, PaymentCaptured) to OrderConfirmationSent.
+ * PlaceOrderFlow (place-order-flow.zfl:336-345), ends covered: completed (OrderConfirmationSent), stockGone
+ * (StockUnavailableNotificationSent, SKU sold out) and orderCancelled by decline (OrderCancelledNotificationSent,
+ * reason PAYMENT_DECLINED). POST start-checkout follows the in-process events (completed: OrderCreated,
+ * PaymentAuthorized, OrderConfirmed, FulfillmentScheduled, PaymentCaptured) to the end event.
  * Listeners run asynchronously after commit (board T-05): repository state is read with Awaitility, each read in its
  * own transaction. Not transactional: every step commits.
  */
@@ -72,7 +77,10 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
     public static class ProbeProfile implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
-            return Map.of(PROBE_FLAG, "true");
+            return Map.of(
+                    PROBE_FLAG, "true",
+                    "arcadia.payments.retry.first-backoff", "PT0.2S",
+                    "arcadia.payments.retry.second-backoff", "PT0.2S");
         }
     }
 
@@ -149,6 +157,8 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
     @ApplicationScoped
     static class EventsRecorder {
         static final Map<String, PaymentAuthorized> paymentAuthorized = new ConcurrentHashMap<>();
+        static final Map<String, java.util.List<PaymentFailed>> paymentFailed = new ConcurrentHashMap<>();
+        static final Map<String, java.util.List<PaymentRetried>> paymentRetried = new ConcurrentHashMap<>();
         static final Map<String, PaymentCaptured> paymentCaptured = new ConcurrentHashMap<>();
         static final Map<String, OrderConfirmationSent> orderConfirmationSent = new ConcurrentHashMap<>();
 
@@ -158,6 +168,18 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         static final Map<String, StockReleased> stockReleased = new ConcurrentHashMap<>();
         static final Map<String, OrderCancelledNotificationSent> orderCancelledNotificationSent =
                 new ConcurrentHashMap<>();
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentFailed event) {
+            paymentFailed
+                    .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentRetried event) {
+            paymentRetried
+                    .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(event);
+        }
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) StockReleased event) {
             stockReleased.put(event.getOrderId(), event);
@@ -214,32 +236,8 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
     @Test
     void completed_startCheckoutToOrderConfirmationSent() throws Exception {
         // data.sql SKU-001: plenty (avail 9); pm_ok, postal 28099 and example.com are non-trigger stand-in values
-        var requestBody = """
-            {
-              "customerId": "CUS-FLOW-001",
-              "customerEmail": "flow.customer@example.com",
-              "paymentMethodId": "pm_ok",
-              "currency": "EUR",
-              "items": [ { "sku": "SKU-001", "quantity": 1, "unitPrice": 49.99 } ],
-              "shippingAddress": {
-                "name": "Flow Customer",
-                "line1": "Calle Mayor 1",
-                "line2": "2B",
-                "city": "Madrid",
-                "region": "Madrid",
-                "postalCode": "28099",
-                "country": "ES"
-              }
-            }
-            """;
-        var response = httpClient.send(
-                HttpRequest.newBuilder()
-                        .uri(resourceUri(endpoint, "/orders/start-checkout"))
-                        .header("Accept", "application/json")
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+        var response = startCheckout(
+                "CUS-FLOW-001", "flow.customer@example.com", "pm_ok", "SKU-001", 1, new BigDecimal("49.99"));
         assertEquals(201, response.statusCode(), response.body());
         var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
         assertTrue(orderId.startsWith("ORD-"), orderId);
@@ -308,39 +306,10 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
     /** End stockGone (place-order-flow.zfl:340-345): data.sql SKU-004 has 0 available. */
     @Test
     void stockGone_startCheckoutWithSoldOutSku() throws Exception {
-        var requestBody = """
-            {
-              "customerId": "CUS-FLOW-004",
-              "customerEmail": "flow.stockgone@example.com",
-              "paymentMethodId": "pm_ok",
-              "currency": "EUR",
-              "items": [ { "sku": "SKU-004", "quantity": 1, "unitPrice": 79.00 } ],
-              "shippingAddress": {
-                "name": "Flow Customer",
-                "line1": "Calle Mayor 1",
-                "line2": "2B",
-                "city": "Madrid",
-                "region": "Madrid",
-                "postalCode": "28099",
-                "country": "ES"
-              }
-            }
-            """;
-        record Counters(int available, int reserved, int sold) {}
-        Supplier<Counters> counters = () -> inNewTransaction(() -> {
-            var p = inventoryPositionRepository.findBySku("SKU-004").orElseThrow();
-            return new Counters(p.getAvailableQuantity(), p.getReservedQuantity(), p.getSoldQuantity());
-        });
-        var before = counters.get();
+        var before = counters("SKU-004");
 
-        var response = httpClient.send(
-                HttpRequest.newBuilder()
-                        .uri(resourceUri(endpoint, "/orders/start-checkout"))
-                        .header("Accept", "application/json")
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+        var response = startCheckout(
+                "CUS-FLOW-004", "flow.stockgone@example.com", "pm_ok", "SKU-004", 1, new BigDecimal("79.00"));
         assertEquals(409, response.statusCode(), response.body());
         assertTrue(
                 response.headers().firstValue("Content-Type").orElse("").startsWith("application/json"),
@@ -366,45 +335,16 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             assertEquals(NotificationStatus.SENT, notification.getStatus());
             return null;
         });
-        assertEquals(before, counters.get());
+        assertEquals(before, counters("SKU-004"));
     }
 
     /** End orderCancelled (place-order-flow.zfl:340-345) by decline: pm_decline makes the stand-in decline. */
     @Test
     void orderCancelled_startCheckoutWithDeclinedPayment() throws Exception {
-        var requestBody = """
-            {
-              "customerId": "CUS-FLOW-002",
-              "customerEmail": "flow.declined@example.com",
-              "paymentMethodId": "pm_decline",
-              "currency": "EUR",
-              "items": [ { "sku": "SKU-002", "quantity": 1, "unitPrice": 29.99 } ],
-              "shippingAddress": {
-                "name": "Flow Customer",
-                "line1": "Calle Mayor 1",
-                "line2": "2B",
-                "city": "Madrid",
-                "region": "Madrid",
-                "postalCode": "28099",
-                "country": "ES"
-              }
-            }
-            """;
-        record Counters(int available, int reserved, int sold) {}
-        Supplier<Counters> counters = () -> inNewTransaction(() -> {
-            var p = inventoryPositionRepository.findBySku("SKU-002").orElseThrow();
-            return new Counters(p.getAvailableQuantity(), p.getReservedQuantity(), p.getSoldQuantity());
-        });
-        var before = counters.get();
+        var before = counters("SKU-002");
 
-        var response = httpClient.send(
-                HttpRequest.newBuilder()
-                        .uri(resourceUri(endpoint, "/orders/start-checkout"))
-                        .header("Accept", "application/json")
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+        var response = startCheckout(
+                "CUS-FLOW-002", "flow.declined@example.com", "pm_decline", "SKU-002", 1, new BigDecimal("29.99"));
         assertEquals(201, response.statusCode(), response.body());
         var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
         assertTrue(orderId.startsWith("ORD-"), orderId);
@@ -414,6 +354,7 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
                 .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
         var sent = EventsRecorder.orderCancelledNotificationSent.get(orderId);
         assertEquals("flow.declined@example.com", sent.getRecipient());
+        assertEquals("PAYMENT_DECLINED", sent.getReason());
         assertNotNull(sent.getSentAt());
 
         var released = EventsRecorder.stockReleased.get(orderId);
@@ -424,6 +365,7 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
             assertEquals(PaymentStatus.DECLINED, payment.getStatus());
             assertEquals("card_declined", payment.getFailureReason());
+            assertEquals(1, payment.getAttemptCount(), "no retry after a decline");
 
             var reservations = stockReservationRepository.findByOrderId(orderId);
             assertEquals(1, reservations.size());
@@ -439,7 +381,90 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             assertEquals(NotificationStatus.SENT, notification.getStatus());
             return null;
         }));
-        assertEquals(before, counters.get());
+        assertEquals(before, counters("SKU-002"));
+    }
+
+    /** Bounded retry (place-order-flow.zfl:124-146): pm_fail_once fails the first authorization, then authorizes. */
+    @Test
+    void retry_paymentFailedOnceThenCompleted() throws Exception {
+        var response = startCheckout(
+                "CUS-FLOW-005", "flow.retry@example.com", "pm_fail_once", "SKU-002", 1, new BigDecimal("29.99"));
+        assertEquals(201, response.statusCode(), response.body());
+        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.orderConfirmationSent.containsKey(orderId));
+        assertEquals(1, EventsRecorder.paymentFailed.getOrDefault(orderId, java.util.List.of()).size());
+        assertEquals(1, EventsRecorder.paymentRetried.getOrDefault(orderId, java.util.List.of()).size());
+        assertTrue(EventsRecorder.paymentAuthorized.containsKey(orderId), "PaymentAuthorized");
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(PaymentStatus.CAPTURED, payment.getStatus());
+            assertEquals(2, payment.getAttemptCount());
+            assertEquals(
+                    OrderStatus.CONFIRMED,
+                    orderRepository.findByOrderId(orderId).orElseThrow().getStatus());
+            return null;
+        }));
+        // still exactly one of each after the flow settled
+        assertEquals(1, EventsRecorder.paymentFailed.get(orderId).size());
+        assertEquals(1, EventsRecorder.paymentRetried.get(orderId).size());
+    }
+
+    record Counters(int available, int reserved, int sold) {}
+
+    /** Inventory counters of a SKU, read in its own transaction. */
+    Counters counters(String sku) {
+        return inNewTransaction(() -> {
+            var p = inventoryPositionRepository.findBySku(sku).orElseThrow();
+            return new Counters(p.getAvailableQuantity(), p.getReservedQuantity(), p.getSoldQuantity());
+        });
+    }
+
+    /** startCheckout with the default non-trigger postal code 28099. */
+    HttpResponse<String> startCheckout(
+            String customer, String email, String paymentMethod, String sku, int quantity, BigDecimal unitPrice)
+            throws Exception {
+        return startCheckout(customer, email, paymentMethod, sku, quantity, unitPrice, "28099");
+    }
+
+    /** POST /orders/start-checkout with one item and the given postal code; returns the response. */
+    HttpResponse<String> startCheckout(
+            String customer,
+            String email,
+            String paymentMethod,
+            String sku,
+            int quantity,
+            BigDecimal unitPrice,
+            String postalCode)
+            throws Exception {
+        var requestBody = """
+            {
+              "customerId": "%s",
+              "customerEmail": "%s",
+              "paymentMethodId": "%s",
+              "currency": "EUR",
+              "items": [ { "sku": "%s", "quantity": %d, "unitPrice": %s } ],
+              "shippingAddress": {
+                "name": "Flow Customer",
+                "line1": "Calle Mayor 1",
+                "line2": "2B",
+                "city": "Madrid",
+                "region": "Madrid",
+                "postalCode": "%s",
+                "country": "ES"
+              }
+            }
+            """.formatted(customer, email, paymentMethod, sku, quantity, unitPrice.toPlainString(), postalCode);
+        return httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(resourceUri(endpoint, "/orders/start-checkout"))
+                        .header("Accept", "application/json")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     static <T> T inNewTransaction(Supplier<T> work) {

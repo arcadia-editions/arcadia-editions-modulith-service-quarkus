@@ -234,10 +234,11 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-opus opus
       blocked by: T-27
-- [ ] T-29 bounded AFK Flow test retry then completed (pm_fail_once): one PaymentFailed, one PaymentRetried, ends at OrderConfirmationSent with attemptCount 2
+- [x] T-29 bounded AFK Flow test retry then completed (pm_fail_once): one PaymentFailed, one PaymentRetried, ends at OrderConfirmationSent with attemptCount 2
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:124-146
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
+      done: claude-sonnet sonnet
       blocked by: T-16, T-28, T-60
 
 ## S5 orderCancelled by retries exhausted
@@ -393,22 +394,24 @@ review: [ ]
 ## S11 Polish
 review: [ ]
 
-- [/] T-50 bounded AFK getOrder read side: 200 with the order (data.sql id 1), 404 when absent, 400 for an invalid id, as OrdersCheckoutApiIntegrationTest expects
+- [x] T-50 bounded AFK getOrder read side: 200 with the order (data.sql id 1), 404 when absent, 400 for an invalid id, as OrdersCheckoutApiIntegrationTest expects
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:117, ../arcadia-editions-modulith-api/orders-checkout-openapi.yml
       test data: data.sql ORD-001
       tests: OrdersCheckoutApiIntegrationTest
+      done: claude-sonnet sonnet
       blocked by: T-04
 - [ ] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems
       tests: OrdersCheckoutApiIntegrationTest, OrdersCheckoutServiceTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S2.md (standards)
-- [ ] T-59 mechanical AFK cancelOrderConfirmedMovesToCancelledTest uses a CONFIRMED fixture (ORD-017 or ORD-004), so the CONFIRMED -> CANCELLED transition is proved (ORD-003 is CREATED)
+- [/] T-59 mechanical AFK cancelOrderConfirmedMovesToCancelledTest uses a CONFIRMED fixture (ORD-017 or ORD-004), so the CONFIRMED -> CANCELLED transition is proved (ORD-003 is CREATED)
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:112-114
       test data: data.sql ORD-017
       tests: OrdersCheckoutServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX T-23)
-- [/] T-60 bounded AFK PlaceOrderFlowTest helpers: one startCheckout(customer, email, paymentMethod, sku, qty, price) and one counters(sku) used by every flow test (no copies); the decline test also asserts the end event reason PAYMENT_DECLINED and Payment attemptCount 1 (no retry); javadoc names every end covered
+- [x] T-60 bounded AFK PlaceOrderFlowTest helpers: one startCheckout(customer, email, paymentMethod, sku, qty, price) and one counters(sku) used by every flow test (no copies); the decline test also asserts the end event reason PAYMENT_DECLINED and Payment attemptCount 1 (no retry); javadoc names every end covered
       tests: PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX standards, NOTE T-25)
+      done: claude-sonnet sonnet
 - [ ] T-61 mechanical AFK Test and service dedupe: releaseStock mapper checks as one parameterized test (event -> expected reason) next to one releaseStock service test; NotificationsConsumerServiceImpl one private send(notification, ...) for the three send commands
       tests: InventoryServiceTest, NotificationsConsumerServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (NOTES standards)
