@@ -244,7 +244,7 @@ review: [x] PASS (claude-opus fresh, reports/review-S4.md)
 ## S5 orderCancelled by retries exhausted
 path: ... > retryPayment[retry-exhausted] > PaymentRetryExhausted > releaseStock > StockReleased > cancelOrder > OrderCancelled
       > sendOrderCancelledNotification[sent] > end orderCancelled
-review: [ ]
+review: [x] PASS (claude-opus, reports/review-S5.md)
 
 - [x] T-30 mechanical AFK releaseStock on PaymentRetryExhausted: releaseReason PAYMENT_RETRY_EXHAUSTED
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
@@ -306,7 +306,7 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-05, T-33
-- [ ] T-38 bounded AFK Flow test orderCancelled by capture failure (pm_capture_fail): Payment VOIDED, Fulfillment CANCELLED (FulfillmentCancelled), Order CANCELLED, OrderCancelledNotificationSent
+- [/] T-38 bounded AFK Flow test orderCancelled by capture failure (pm_capture_fail): Payment VOIDED, Fulfillment CANCELLED (FulfillmentCancelled), Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:190-200, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:311-320
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
@@ -419,10 +419,10 @@ review: [ ]
 - [/] T-61 mechanical AFK Test and service dedupe: releaseStock mapper checks as one parameterized test (event -> expected reason) next to one releaseStock service test; NotificationsConsumerServiceImpl one private send(notification, ...) for the three send commands
       tests: InventoryServiceTest, NotificationsConsumerServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (NOTES standards)
-- [ ] T-62 bounded AFK S4 review: the retry flow test asserts PaymentProviderProbe.statusDuringAuthorize is AUTHORIZATION_REQUESTED (proves the commit before the provider call on a real transaction); PaymentRetryBackoff logs a scheduled task that throws; the backoff no-block assertion tolerates CI timing (no < 100 ms); PlaceOrderFlowTest javadoc lists the retry end
+- [ ] T-62 bounded AFK S4 review: the retry flow test asserts PaymentProviderProbe.statusDuringAuthorize is AUTHORIZATION_REQUESTED (proves the commit before the provider call on a real transaction); PaymentRetryBackoff logs a scheduled task that throws; the backoff no-block assertion tolerates CI timing (no < 100 ms); PlaceOrderFlowTest javadoc lists every end covered; the retries-exhausted test counts 3 PaymentFailed and 1 PaymentRetryExhausted and checks the ORDER_CANCELLED notification SENT with sentAt (review-S5 notes)
       tests: PlaceOrderFlowTest, PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S4.md (SHOULD FIX T-28, NOTES)
-      blocked by: T-31
+      blocked by: T-31, T-38
 - [ ] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-114, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-158
       tests: ModuleBoundariesTest
