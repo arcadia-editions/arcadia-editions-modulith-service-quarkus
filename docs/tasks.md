@@ -344,12 +344,13 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-08
-- [/] T-43 bounded AFK expireReservation: call getPaymentStatus; on NoPaymentResult the order's RESERVED lines become RELEASED (RESERVATION_EXPIRED), counters back, emit StockReleased; on PaymentStartedResult nothing; no-op, no event, when no line is RESERVED or the deadline has not passed
+- [x] T-43 bounded AFK expireReservation: call getPaymentStatus; on NoPaymentResult the order's RESERVED lines become RELEASED (RESERVATION_EXPIRED), counters back, emit StockReleased; on PaymentStartedResult nothing; no-op, no event, when no line is RESERVED or the deadline has not passed
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:268-291, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:156-158
       test data: data.sql ORD-027 (release), ORD-028 (no release), ORD-002 (before deadline)
       tests: InventoryServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-22, T-42
-- [ ] T-44 advanced AFK ReservationExpired timer: a Quarkus @Scheduled job (quarkus-scheduler) polls RESERVED reservations past expiresAt by the Clock, every arcadia.timers.reservation-expired.every (30s), calls expireReservation per orderId; off in the test profile; a test triggers it directly
+- [/] T-44 advanced AFK ReservationExpired timer: a Quarkus @Scheduled job (quarkus-scheduler) polls RESERVED reservations past expiresAt by the Clock, every arcadia.timers.reservation-expired.every (30s), calls expireReservation per orderId; off in the test profile; a test triggers it directly
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:268-278
       test data: data.sql ORD-027, ORD-028
       tests: InventoryServiceTest, ReservationExpiredSchedulerTest
