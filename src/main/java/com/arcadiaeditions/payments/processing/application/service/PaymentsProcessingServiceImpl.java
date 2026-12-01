@@ -216,18 +216,33 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
 
         log.debug("Request capturePayment: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the Payment this transition applies to, e.g. by a correlation key in the input
-        Payment foundPayment = java.util.List.<Payment>of().stream()
-                .findFirst()
+        var payment = paymentRepository
+                .findByOrderId(input.getOrderId())
                 .orElseThrow(() -> new java.util.NoSuchElementException("Payment not found"));
-        PaymentTransitions.ensureCanCapturePayment(foundPayment);
-        paymentsProcessingServiceMapper.update(foundPayment, input);
-        // TODO CUSTOM_REQUIRED: call foundPayment.setStatus(...) with one of CAPTURED, CAPTURE_FAILED
-        var saved = paymentRepository.save(foundPayment);
-        // emit events
-        eventPublisher.onPaymentCaptured(eventsMapper.asPaymentCaptured(saved));
-        eventPublisher.onPaymentCaptureFailed(eventsMapper.asPaymentCaptureFailed(saved));
-        return saved;
+        if (payment.getStatus() == PaymentStatus.CAPTURED
+                || payment.getStatus() == PaymentStatus.CAPTURE_FAILED
+                || payment.getStatus() == PaymentStatus.VOIDED) {
+            // redelivery of FulfillmentScheduled: no provider call, no event
+            log.debug("capturePayment no-op, payment of order {} is {}", input.getOrderId(), payment.getStatus());
+            return payment;
+        }
+        PaymentTransitions.ensureCanCapturePayment(payment);
+        var result = paymentProvider.capture(new PaymentProvider.CaptureRequest(
+                payment.getOrderId(),
+                payment.getPaymentMethodId(),
+                payment.getProviderReference(),
+                payment.getAmount(),
+                payment.getCurrency()));
+        if (result.captured()) {
+            payment.setStatus(PaymentStatus.CAPTURED);
+            payment.setCapturedAt(Instant.now(clock));
+            payment = paymentRepository.save(payment);
+            eventPublisher.onPaymentCaptured(eventsMapper.asPaymentCaptured(payment));
+        } else {
+            // TODO T-13: CAPTURE_FAILED, emit PaymentCaptureFailed
+            throw new UnsupportedOperationException("capture refused: " + result.reason());
+        }
+        return payment;
     }
 
     @Override
