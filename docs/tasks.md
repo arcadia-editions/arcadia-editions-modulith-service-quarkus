@@ -252,7 +252,7 @@ review: [ ]
       tests: InventoryServiceTest
       done: grok grok-4.7
       blocked by: T-22
-- [ ] T-31 bounded AFK Flow test orderCancelled by retries exhausted (pm_fail_always): three attempts, RETRY_EXHAUSTED, stock back, Order CANCELLED, OrderCancelledNotificationSent
+- [/] T-31 bounded AFK Flow test orderCancelled by retries exhausted (pm_fail_always): three attempts, RETRY_EXHAUSTED, stock back, Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:124-136, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:254-266
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
@@ -351,10 +351,11 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-22, T-42
-- [/] T-44 advanced AFK ReservationExpired timer: a Quarkus @Scheduled job (quarkus-scheduler) polls RESERVED reservations past expiresAt by the Clock, every arcadia.timers.reservation-expired.every (30s), calls expireReservation per orderId; off in the test profile; a test triggers it directly
+- [x] T-44 advanced AFK ReservationExpired timer: a Quarkus @Scheduled job (quarkus-scheduler) polls RESERVED reservations past expiresAt by the Clock, every arcadia.timers.reservation-expired.every (30s), calls expireReservation per orderId; off in the test profile; a test triggers it directly
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:268-278
       test data: data.sql ORD-027, ORD-028
       tests: InventoryServiceTest, ReservationExpiredSchedulerTest
+      done: claude-opus opus
       blocked by: T-43
 - [x] T-45 bounded AFK confirmStockReservation NOT_HELD branch: when any line of the order is no longer RESERVED, nothing changes and StockReservationNotHeldResult is returned, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:166-176, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:96-98
