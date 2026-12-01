@@ -30,10 +30,11 @@ review: [ ]
 - [/] T-02 mechanical AFK Repository updateTest asserts what was persisted (flush, clear, findById) with a fixed instant instead of Instant.now() (Notification, Order, Payment fail today on nanosecond rounding)
       test data: data.sql ORD-001
       tests: NotificationRepositoryIntegrationTest, OrderRepositoryIntegrationTest, PaymentRepositoryIntegrationTest
-- [/] T-03 bounded AFK Shared config: a CDI producer of java.time.Clock (system UTC; fixed at 2026-10-14T10:00:00Z in tests and in every ServicesInMemoryConfig); @ConfigMapping FlowProperties (arcadia.payments.max-attempts 3, retry backoff PT5S/PT15S, processor timeout PT30S, reservation window PT10M); business ids PREFIX-UUID (ORD-, PAY-, FUL-, NOT-) in common
+- [x] T-03 bounded AFK Shared config: a CDI producer of java.time.Clock (system UTC; fixed at 2026-10-14T10:00:00Z in tests and in every ServicesInMemoryConfig); @ConfigMapping FlowProperties (arcadia.payments.max-attempts 3, retry backoff PT5S/PT15S, processor timeout PT30S, reservation window PT10M); business ids PREFIX-UUID (ORD-, PAY-, FUL-, NOT-) in common
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:59-69
       test data: data.sql header (fixed now)
       tests: OrdersCheckoutServiceTest, PaymentsProcessingServiceTest
+      done: claude-sonnet sonnet
 - [ ] T-04 mechanical AFK Problem details: JAX-RS ExceptionMappers, NoSuchElementException 404, invalid state transition 409; OrdersCheckoutApiControllerTest builds its mapper with its BaseMapper (NPE on baseMapper today)
       tests: OrdersCheckoutApiControllerTest
 - [ ] T-05 advanced AFK Listeners run like Spring Modulith @ApplicationModuleListener: each cross-context listener runs after the publisher's commit, off the publishing thread (ManagedExecutor), in its own transaction, and logs a failure; POST start-checkout answers after its own commit, not after the whole flow. Keep the generated listener classes and mappers; one shared helper in common
