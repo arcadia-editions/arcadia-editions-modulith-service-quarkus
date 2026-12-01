@@ -38,13 +38,17 @@ review: [ ]
       done: claude-sonnet sonnet
 - [ ] T-04 mechanical AFK Problem details: JAX-RS ExceptionMappers, NoSuchElementException 404, invalid state transition 409; OrdersCheckoutApiControllerTest builds its mapper with its BaseMapper (NPE on baseMapper today)
       tests: OrdersCheckoutApiControllerTest
-- [/] T-05 advanced AFK Listeners run like Spring Modulith @ApplicationModuleListener: each cross-context listener runs after the publisher's commit, off the publishing thread (ManagedExecutor), in its own transaction, and logs a failure; POST start-checkout answers after its own commit, not after the whole flow. Keep the generated listener classes and mappers; one shared helper in common
+- [x] T-05 advanced AFK Listeners run like Spring Modulith @ApplicationModuleListener: each cross-context listener runs after the publisher's commit, off the publishing thread (ManagedExecutor), in its own transaction, and logs a failure; POST start-checkout answers after its own commit, not after the whole flow. Keep the generated listener classes and mappers; one shared helper in common
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:67-68
-      tests: OrdersCheckoutApiIntegrationTest
+      tests: AsyncListenersTest, OrdersCheckoutApiIntegrationTest
+      done: claude-opus opus
       blocked by: T-03
 - [ ] T-52 mechanical AFK Repository updateTest for the remaining classes, as T-02: fixed instant, flush, clear, findById (StockReservation fails today on nanosecond rounding; Fulfillment and Product use Instant.now() too)
       test data: data.sql
       tests: StockReservationRepositoryIntegrationTest, FulfillmentRepositoryIntegrationTest, ProductRepositoryIntegrationTest
+- [ ] T-53 mechanical HITL In-memory repository twins number new rows after the highest fixture id (today InMemoryJpaRepository.newId starts at 1, so the first entity a *ServiceTest saves overwrites fixture row 1, e.g. NOT-001); protected files: needs the person's OK; then restore the row-count assertion T-15 dropped from sendOrderConfirmationTest
+      test data: data/jpa/*/1.json
+      tests: InventoryServiceTest, PaymentsProcessingServiceTest, OrdersCheckoutServiceTest, FulfillmentShippingServiceTest, NotificationsConsumerServiceTest
 
 ## S1 completed (tracer bullet)
 path: StartOrderCheckout > startOrderCheckout > reserveStock[StockReservedResult] > OrderCreated > authorizePayment[authorized]
@@ -92,20 +96,22 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-08
-- [/] T-13 bounded AFK recordPaymentCaptured: on PaymentCaptured set Fulfillment.paymentCapturedAt (SCHEDULED, no state change, no event); null when no Fulfillment exists, no-op when already set
+- [x] T-13 bounded AFK recordPaymentCaptured: on PaymentCaptured set Fulfillment.paymentCapturedAt (SCHEDULED, no state change, no event); null when no Fulfillment exists, no-op when already set
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:215-221, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:105-110
       test data: data.sql ORD-023, ORD-001
       tests: FulfillmentShippingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-11
-- [ ] T-14 bounded AFK markReadyToShip: refused while Fulfillment.paymentCapturedAt is null, with an error that names the cause (payment not captured yet); FulfillmentTransitions is generated, do not edit it
+- [/] T-14 bounded AFK markReadyToShip: refused while Fulfillment.paymentCapturedAt is null, with an error that names the cause (payment not captured yet); FulfillmentTransitions is generated, do not edit it
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:52-56, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:112-114
       test data: data.sql ORD-006, ORD-023, ORD-001
       tests: FulfillmentShippingServiceTest
       blocked by: T-13
-- [/] T-15 advanced AFK sendOrderConfirmation sent branch: idempotent by orderId and type (an existing Notification is returned, no event), NotificationSender port with a stand-in adapter (recipient @fail.invalid fails), Notification SENT with a NOT id, emit OrderConfirmationSent
+- [x] T-15 advanced AFK sendOrderConfirmation sent branch: idempotent by orderId and type (an existing Notification is returned, no event), NotificationSender port with a stand-in adapter (recipient @fail.invalid fails), Notification SENT with a NOT id, emit OrderConfirmationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:202-213, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:86-90, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:102-110
       test data: data.sql ORD-006, ORD-001 (redelivery)
       tests: NotificationsConsumerServiceTest
+      done: claude-opus opus
       blocked by: T-03
 - [ ] T-16 advanced AFK Flow test completed: POST start-checkout (SKU-001) to OrderConfirmationSent; the Payment passes through AUTHORIZATION_REQUESTED before AUTHORIZED, the Fulfillment records paymentCapturedAt, markReadyToShip works only after it
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:336-345
@@ -145,12 +151,12 @@ path: OrderCreated > authorizePayment[declined] > PaymentDeclined > releaseStock
       > sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [ ] T-21 bounded AFK authorizePayment declined branch: DECLINED with declinedAt and reason card_declined, emit PaymentDeclined, no retry
+- [/] T-21 bounded AFK authorizePayment declined branch: DECLINED with declinedAt and reason card_declined, emit PaymentDeclined, no retry
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:114-122, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:125-128, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:181-189
       test data: data.sql ORD-010
       tests: PaymentsProcessingServiceTest
       blocked by: T-08
-- [ ] T-22 bounded AFK releaseStock: the order's RESERVED or CONFIRMED reservations become RELEASED with the releaseReason of the triggering event type (PAYMENT_DECLINED here), counters back to available; no-op, no event, when they are already RELEASED; one StockReleased per order
+- [/] T-22 bounded AFK releaseStock: the order's RESERVED or CONFIRMED reservations become RELEASED with the releaseReason of the triggering event type (PAYMENT_DECLINED here), counters back to available; no-op, no event, when they are already RELEASED; one StockReleased per order
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:254-266, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:167-178
       test data: data.sql ORD-010, ORD-018 (already RELEASED)
       tests: InventoryServiceTest
