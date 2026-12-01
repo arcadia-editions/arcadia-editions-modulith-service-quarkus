@@ -121,7 +121,12 @@ public class FulfillmentShippingServiceImpl implements FulfillmentShippingServic
             throw new java.util.NoSuchElementException("Fulfillment not found with id: " + id);
         }
         FulfillmentTransitions.ensureCanMarkReadyToShip(existingFulfillment);
+        // the warehouse ships only after capture: refused, no transition, no event
+        if (existingFulfillment.getPaymentCapturedAt() == null) {
+            throw new PaymentNotCapturedException(existingFulfillment.getFulfillmentId());
+        }
         existingFulfillment.setStatus(FulfillmentStatus.READY_TO_SHIP);
+        existingFulfillment.setReadyAt(Instant.now(clock));
         var fulfillment = fulfillmentRepository.save(existingFulfillment);
         // emit events
         eventPublisher.onFulfillmentReadyToShip(eventsMapper.asFulfillmentReadyToShip(fulfillment));
