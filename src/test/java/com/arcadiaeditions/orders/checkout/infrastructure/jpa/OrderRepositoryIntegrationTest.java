@@ -68,6 +68,7 @@ public class OrderRepositoryIntegrationTest extends BaseRepositoryIntegrationTes
     @Test
     void updateTest() {
         var id = 1L;
+        var now = Instant.parse("2026-10-14T10:00:00Z");
         var order = orderRepository.findById(id);
         if (order == null) {
             throw new java.util.NoSuchElementException("Order not found with id: " + id);
@@ -81,12 +82,18 @@ public class OrderRepositoryIntegrationTest extends BaseRepositoryIntegrationTes
         order.setShippingAddress(new ShippingAddress());
         order.setTotalAmount(BigDecimal.valueOf(0));
         order.setCurrency("");
-        order.setCreatedAt(Instant.now());
-        order.setConfirmedAt(Instant.now());
-        order.setCancelledAt(Instant.now());
+        order.setCreatedAt(now);
+        order.setConfirmedAt(now);
+        order.setCancelledAt(now);
         order.setCancellationReason("");
 
-        var updated = orderRepository.save(order);
+        orderRepository.save(order);
+        entityManager.flush();
+        entityManager.clear();
+        var updated = orderRepository.findById(id);
+        if (updated == null) {
+            throw new java.util.NoSuchElementException("Order not found with id: " + id);
+        }
         Assertions.assertEquals("", updated.getOrderId());
         Assertions.assertEquals(OrderStatus.values()[0], updated.getStatus());
         Assertions.assertEquals("", updated.getCustomerId());
@@ -94,11 +101,11 @@ public class OrderRepositoryIntegrationTest extends BaseRepositoryIntegrationTes
         Assertions.assertEquals("", updated.getPaymentMethodId());
         Assertions.assertEquals(List.of(new OrderItem()), updated.getItems());
         Assertions.assertEquals(new ShippingAddress(), updated.getShippingAddress());
-        Assertions.assertEquals(BigDecimal.valueOf(0), updated.getTotalAmount());
+        Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(updated.getTotalAmount()));
         Assertions.assertEquals("", updated.getCurrency());
-        Assertions.assertEquals(Instant.now(), updated.getCreatedAt());
-        Assertions.assertEquals(Instant.now(), updated.getConfirmedAt());
-        Assertions.assertEquals(Instant.now(), updated.getCancelledAt());
+        Assertions.assertEquals(now, updated.getCreatedAt());
+        Assertions.assertEquals(now, updated.getConfirmedAt());
+        Assertions.assertEquals(now, updated.getCancelledAt());
         Assertions.assertEquals("", updated.getCancellationReason());
     }
 
