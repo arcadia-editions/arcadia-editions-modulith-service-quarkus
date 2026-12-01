@@ -7,6 +7,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * EntityManager implementation of the Payment repository port.
@@ -70,5 +71,14 @@ public class PaymentRepositoryImpl implements PaymentRepository {
                 .setFirstResult(page * size)
                 .setMaxResults(size)
                 .getResultList();
+    }
+
+    @Override
+    public Optional<Payment> findByOrderId(String orderId) {
+        return entityManager
+                .createQuery("from Payment where orderId = :orderId", Payment.class)
+                .setParameter("orderId", orderId)
+                .getResultStream()
+                .findFirst();
     }
 }

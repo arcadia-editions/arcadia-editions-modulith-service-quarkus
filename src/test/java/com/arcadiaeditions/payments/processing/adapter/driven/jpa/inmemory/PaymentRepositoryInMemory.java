@@ -23,4 +23,11 @@ public class PaymentRepositoryInMemory extends InMemoryJpaRepository<Payment, Lo
 
         return next;
     }
+
+    @Override
+    public java.util.Optional<Payment> findByOrderId(String orderId) {
+        return entities.values().stream()
+                .filter(p -> java.util.Objects.equals(orderId, p.getOrderId()))
+                .findFirst();
+    }
 }

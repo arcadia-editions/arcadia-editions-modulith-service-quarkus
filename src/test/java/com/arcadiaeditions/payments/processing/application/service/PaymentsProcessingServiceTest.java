@@ -1,6 +1,8 @@
 package com.arcadiaeditions.payments.processing.application.service;
 
 import com.arcadiaeditions.payments.processing.adapter.driven.jpa.inmemory.*;
+import com.arcadiaeditions.payments.processing.adapter.driven.provider.StandInPaymentProvider;
+import com.arcadiaeditions.payments.processing.application.port.driven.provider.PaymentProvider;
 import com.arcadiaeditions.payments.processing.application.port.driven.jpa.*;
 import com.arcadiaeditions.payments.processing.application.port.driving.*;
 import com.arcadiaeditions.payments.processing.application.port.driving.dto.*;
@@ -30,8 +32,190 @@ public class PaymentsProcessingServiceTest {
         context.reloadTestData();
     }
 
+    static AuthorizePaymentInput authorizeInput(String orderId, String paymentMethodId) {
+        return new AuthorizePaymentInput()
+                .setOrderId(orderId)
+                .setCustomerId("CUST-100")
+                .setCustomerEmail("customer100@example.com")
+                .setAmount(new java.math.BigDecimal("59.90"))
+                .setCurrency("EUR")
+                .setPaymentMethodId(paymentMethodId);
+    }
+
     @Test
-    void authorizePaymentTest() { // TODO: implement this test
+    void authorizePaymentTest() {
+        // OrderCreated for an order with no Payment yet, non-trigger payment method: authorized
+        var payment = paymentsProcessingService.authorizePayment(authorizeInput("ORD-100", "pm_ok"));
+
+        var saved = paymentRepository.findAll().stream()
+                .filter(p -> "ORD-100".equals(p.getOrderId()))
+                .toList();
+        org.junit.jupiter.api.Assertions.assertEquals(1, saved.size());
+        org.junit.jupiter.api.Assertions.assertSame(saved.get(0), payment);
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.AUTHORIZED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(1, payment.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals("STANDIN-ORD-100", payment.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                Instant.parse("2026-10-14T10:00:00Z"), payment.getAuthorizedAt());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-100", payment.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals("customer100@example.com", payment.getCustomerEmail());
+        org.junit.jupiter.api.Assertions.assertEquals("pm_ok", payment.getPaymentMethodId());
+        org.junit.jupiter.api.Assertions.assertNull(payment.getFailureReason());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-100", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-100", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(0, new java.math.BigDecimal("59.90").compareTo(event.getAmount()));
+        org.junit.jupiter.api.Assertions.assertEquals("EUR", event.getCurrency());
+        org.junit.jupiter.api.Assertions.assertEquals("STANDIN-ORD-100", event.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getAuthorizedAt());
+    }
+
+    @Test
+    void authorizePaymentRedeliveryIsNoOpTest() {
+        // ORD-002 (data/jpa/Payment/2.json): a Payment exists, AUTHORIZATION_REQUESTED a1 (a call in flight)
+        var before = paymentRepository.findAll().stream()
+                .filter(p -> "ORD-002".equals(p.getOrderId()))
+                .findFirst()
+                .orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.AUTHORIZATION_REQUESTED, before.getStatus());
+
+        var payment = paymentsProcessingService.authorizePayment(authorizeInput("ORD-002", "pm_ok"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.AUTHORIZATION_REQUESTED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(1, payment.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertNull(payment.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-002", payment.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                1,
+                paymentRepository.findAll().stream()
+                        .filter(p -> "ORD-002".equals(p.getOrderId()))
+                        .count());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
+    /** The stand-in processor, with the authorization replaced. */
+    static PaymentProvider processor(
+            java.util.function.Function<PaymentProvider.AuthorizationRequest, PaymentProvider.AuthorizationResult>
+                    authorize) {
+        return new StandInPaymentProvider() {
+            @Override
+            public AuthorizationResult authorize(AuthorizationRequest request) {
+                return authorize.apply(request);
+            }
+        };
+    }
+
+    @Test
+    void authorizePaymentSavesRequestedBeforeCallingProcessorTest() {
+        var seenStatus = new java.util.concurrent.atomic.AtomicReference<PaymentStatus>();
+        var seenAttempt = new java.util.concurrent.atomic.AtomicReference<Integer>();
+        var requestAttempt = new java.util.concurrent.atomic.AtomicReference<Integer>();
+        var service = context.paymentsProcessingService(
+                processor(request -> {
+                    var stored = paymentRepository.findByOrderId(request.orderId()).orElseThrow();
+                    seenStatus.set(stored.getStatus());
+                    seenAttempt.set(stored.getAttemptCount());
+                    requestAttempt.set(request.attempt());
+                    return PaymentProvider.AuthorizationResult.authorized("STANDIN-" + request.orderId());
+                }),
+                com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var payment = service.authorizePayment(authorizeInput("ORD-101", "pm_ok"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.AUTHORIZATION_REQUESTED, seenStatus.get());
+        org.junit.jupiter.api.Assertions.assertEquals(1, seenAttempt.get());
+        org.junit.jupiter.api.Assertions.assertEquals(1, requestAttempt.get());
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.AUTHORIZED, payment.getStatus());
+    }
+
+    @Test
+    void authorizePaymentProcessorTimeoutEndsFailedTest() {
+        var service = context.paymentsProcessingService(
+                processor(request -> {
+                    try {
+                        Thread.sleep(5_000);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return PaymentProvider.AuthorizationResult.authorized("STANDIN-" + request.orderId());
+                }),
+                com.arcadiaeditions.common.TestFlowProperties.withProcessorTimeout(Duration.ofMillis(100)));
+
+        var payment = service.authorizePayment(authorizeInput("ORD-102", "pm_ok"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals("processor_timeout", payment.getFailureReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), payment.getFailedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(1, payment.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertNull(payment.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                PaymentStatus.FAILED,
+                paymentRepository.findByOrderId("ORD-102").orElseThrow().getStatus());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().stream()
+                .noneMatch(e -> e instanceof com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized));
+    }
+
+    @Test
+    void authorizePaymentProcessorThrowsEndsFailedTest() {
+        var service = context.paymentsProcessingService(
+                processor(request -> {
+                    throw new IllegalStateException("processor down");
+                }),
+                com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var payment = service.authorizePayment(authorizeInput("ORD-103", "pm_ok"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals("processor_error", payment.getFailureReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), payment.getFailedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                PaymentStatus.FAILED,
+                paymentRepository.findByOrderId("ORD-103").orElseThrow().getStatus());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().stream()
+                .noneMatch(e -> e instanceof com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized));
+    }
+
+    @Test
+    void standInPaymentProviderTriggersTest() {
+        var standIn = new StandInPaymentProvider();
+        var amount = new java.math.BigDecimal("59.90");
+        java.util.function.BiFunction<String, Integer, PaymentProvider.AuthorizationResult> authorize =
+                (pm, attempt) -> standIn.authorize(
+                        new PaymentProvider.AuthorizationRequest("ORD-100", pm, amount, "EUR", attempt));
+        var ok = PaymentProvider.AuthorizationResult.authorized("STANDIN-ORD-100");
+        var unavailable = PaymentProvider.AuthorizationResult.failed("processor_unavailable");
+
+        org.junit.jupiter.api.Assertions.assertEquals(ok, authorize.apply("pm_ok", 1));
+        org.junit.jupiter.api.Assertions.assertEquals(ok, authorize.apply("PM-001", 1));
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentProvider.AuthorizationResult.declined("card_declined"), authorize.apply("pm_decline", 1));
+        org.junit.jupiter.api.Assertions.assertEquals(unavailable, authorize.apply("pm_fail_once", 1));
+        org.junit.jupiter.api.Assertions.assertEquals(ok, authorize.apply("pm_fail_once", 2));
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            org.junit.jupiter.api.Assertions.assertEquals(unavailable, authorize.apply("pm_fail_always", attempt));
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(
+                PaymentProvider.AuthorizationResult.authorized("STANDIN-CAPFAIL-ORD-100"),
+                authorize.apply("pm_capture_fail", 1));
+        org.junit.jupiter.api.Assertions.assertEquals(ok, authorize.apply("pm_void_fail", 1));
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                new PaymentProvider.CaptureResult(true, null),
+                standIn.capture(new PaymentProvider.CaptureRequest("ORD-100", "pm_ok", "STANDIN-ORD-100", amount, "EUR")));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                new PaymentProvider.CaptureResult(false, "capture_rejected"),
+                standIn.capture(new PaymentProvider.CaptureRequest(
+                        "ORD-100", "pm_capture_fail", "STANDIN-CAPFAIL-ORD-100", amount, "EUR")));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                new PaymentProvider.VoidResult(true, null),
+                standIn.voidAuthorization(
+                        new PaymentProvider.VoidRequest("ORD-100", "pm_ok", "STANDIN-ORD-100", "FULFILLMENT_FAILED")));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                new PaymentProvider.VoidResult(false, "void_rejected"),
+                standIn.voidAuthorization(new PaymentProvider.VoidRequest(
+                        "ORD-100", "pm_void_fail", "STANDIN-ORD-100", "FULFILLMENT_FAILED")));
     }
 
     @Test

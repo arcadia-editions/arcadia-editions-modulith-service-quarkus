@@ -2,6 +2,7 @@ package com.arcadiaeditions.payments.processing.application.port.driven.jpa;
 
 import com.arcadiaeditions.payments.processing.domain.*;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Outbound repository port for the Payment entity.
@@ -21,4 +22,7 @@ public interface PaymentRepository {
     List<Payment> findAll();
 
     List<Payment> findAll(int page, int size);
+
+    /** One Payment per order (Payment.orderId is unique). */
+    Optional<Payment> findByOrderId(String orderId);
 }
