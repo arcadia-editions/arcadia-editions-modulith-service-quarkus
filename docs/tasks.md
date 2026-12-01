@@ -130,9 +130,10 @@ review: [ ]
       tests: InventoryPositionRepositoryIntegrationTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (FIX FIRST)
       done: grok grok-4.7
-- [/] T-56 bounded AFK PlaceOrderFlowTest payment provider probe (CDI @Decorator) active only for the flow test (e.g. a QuarkusTestProfile or an alternative enabled only there), not in every @QuarkusTest
+- [x] T-56 bounded AFK PlaceOrderFlowTest payment provider probe (CDI @Decorator) active only for the flow test (e.g. a QuarkusTestProfile or an alternative enabled only there), not in every @QuarkusTest
       tests: PlaceOrderFlowTest, AsyncListenersTest, OrdersCheckoutApiIntegrationTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (standards: PlaceOrderFlowTest.java:64-117)
+      done: claude-sonnet sonnet
 - [/] T-57 mechanical AFK Cleanup: inventory ServicesInMemoryConfig uses common TestFlowProperties (no duplicate), reservation ids through BusinessIds (RES- prefix added there), AsyncListeners self-import removed
       tests: InventoryServiceTest, PaymentsProcessingServiceTest, AsyncListenersTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (standards notes)
@@ -196,7 +197,7 @@ review: [ ]
       tests: NotificationsConsumerServiceTest
       done: claude-sonnet sonnet
       blocked by: T-15
-- [ ] T-25 bounded AFK Flow test orderCancelled by decline (pm_decline): stock back to available, Order CANCELLED, OrderCancelledNotificationSent
+- [/] T-25 bounded AFK Flow test orderCancelled by decline (pm_decline): stock back to available, Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:340-345
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
