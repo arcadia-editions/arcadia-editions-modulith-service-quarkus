@@ -129,13 +129,17 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
 
         log.debug("Request cancelOrder: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the Order this transition applies to, e.g. by a correlation key in the input
-        Order foundOrder = java.util.List.<Order>of().stream()
-                .findFirst()
+        Order foundOrder = orderRepository
+                .findByOrderId(input.getOrderId())
                 .orElseThrow(() -> new java.util.NoSuchElementException("Order not found"));
+        if (foundOrder.getStatus() == OrderStatus.CANCELLED) {
+            // redelivered StockReleased: no-op, no event
+            return foundOrder;
+        }
         OrderTransitions.ensureCanCancelOrder(foundOrder);
         ordersCheckoutServiceMapper.update(foundOrder, input);
         foundOrder.setStatus(OrderStatus.CANCELLED);
+        foundOrder.setCancelledAt(Instant.now(clock));
         var saved = orderRepository.save(foundOrder);
         // emit events
         eventPublisher.onOrderCancelled(eventsMapper.asOrderCancelled(saved));
