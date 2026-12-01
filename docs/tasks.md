@@ -102,10 +102,11 @@ review: [ ]
       tests: FulfillmentShippingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-11
-- [/] T-14 bounded AFK markReadyToShip: refused while Fulfillment.paymentCapturedAt is null, with an error that names the cause (payment not captured yet); FulfillmentTransitions is generated, do not edit it
+- [x] T-14 bounded AFK markReadyToShip: refused while Fulfillment.paymentCapturedAt is null, with an error that names the cause (payment not captured yet); FulfillmentTransitions is generated, do not edit it
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:52-56, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:112-114
       test data: data.sql ORD-006, ORD-023, ORD-001
       tests: FulfillmentShippingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-13
 - [x] T-15 advanced AFK sendOrderConfirmation sent branch: idempotent by orderId and type (an existing Notification is returned, no event), NotificationSender port with a stand-in adapter (recipient @fail.invalid fails), Notification SENT with a NOT id, emit OrderConfirmationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:202-213, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:86-90, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:102-110
@@ -135,7 +136,7 @@ review: [ ]
       test data: data.sql SKU-004, SKU-001 quantity 100
       tests: OrdersCheckoutServiceTest, OrdersCheckoutApiIntegrationTest
       blocked by: T-07, T-17
-- [ ] T-19 bounded AFK sendStockUnavailableNotification sent branch: type STOCK_UNAVAILABLE with the skus, idempotent by orderId and type, emit StockUnavailableNotificationSent
+- [/] T-19 bounded AFK sendStockUnavailableNotification sent branch: type STOCK_UNAVAILABLE with the skus, idempotent by orderId and type, emit StockUnavailableNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:223-234, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:92-94, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:112-121
       test data: data.sql ORD-020
       tests: NotificationsConsumerServiceTest
@@ -156,10 +157,11 @@ review: [ ]
       test data: data.sql ORD-010
       tests: PaymentsProcessingServiceTest
       blocked by: T-08
-- [/] T-22 bounded AFK releaseStock: the order's RESERVED or CONFIRMED reservations become RELEASED with the releaseReason of the triggering event type (PAYMENT_DECLINED here), counters back to available; no-op, no event, when they are already RELEASED; one StockReleased per order
+- [x] T-22 bounded AFK releaseStock: the order's RESERVED or CONFIRMED reservations become RELEASED with the releaseReason of the triggering event type (PAYMENT_DECLINED here), counters back to available; no-op, no event, when they are already RELEASED; one StockReleased per order
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:254-266, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:167-178
       test data: data.sql ORD-010, ORD-018 (already RELEASED)
       tests: InventoryServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-09
 - [ ] T-23 bounded AFK cancelOrder: load by orderId, CREATED or CONFIRMED to CANCELLED with cancellationReason and cancelledAt, emit OrderCancelled; no-op, no event, when already CANCELLED
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:299-309, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:112-114, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:166-176
@@ -224,7 +226,7 @@ path: OrderConfirmed > scheduleFulfillment[FulfillmentFailed] > FulfillmentFaile
       > releaseStock > StockReleased > cancelOrder > OrderCancelled > cancelFulfillment, sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [ ] T-32 bounded AFK scheduleFulfillment failed branch: Fulfillment FAILED with failureReason carrier_unavailable, emit FulfillmentFailed
+- [/] T-32 bounded AFK scheduleFulfillment failed branch: Fulfillment FAILED with failureReason carrier_unavailable, emit FulfillmentFailed
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:178-188, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:131-138
       test data: data.sql ORD-005 (postal 00000)
       tests: FulfillmentShippingServiceTest
