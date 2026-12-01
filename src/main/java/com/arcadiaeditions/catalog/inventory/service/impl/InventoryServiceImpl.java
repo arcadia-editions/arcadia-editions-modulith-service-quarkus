@@ -66,13 +66,24 @@ public class InventoryServiceImpl implements InventoryService {
         var requested = new TreeMap<String, Integer>();
         input.getItems().forEach(item -> requested.merge(item.getSku(), item.getQuantity(), Integer::sum));
         var positions = new HashMap<String, InventoryPosition>();
+        var unavailable = new StockUnavailableResult().setOrderId(input.getOrderId());
         for (var entry : requested.entrySet()) {
             var position = inventoryPositionRepository.findBySku(entry.getKey());
-            if (position.isEmpty() || position.get().getAvailableQuantity() < entry.getValue()) {
-                // TODO T-17: unavailable branch (StockUnavailableResult)
-                throw new IllegalStateException("Stock unavailable for sku " + entry.getKey());
+            int available = position.map(InventoryPosition::getAvailableQuantity).orElse(0);
+            if (position.isEmpty() || available < entry.getValue()) {
+                unavailable.addUnavailableItems(new StockUnavailableLine()
+                        .setSku(entry.getKey())
+                        .setRequestedQuantity(entry.getValue())
+                        .setAvailableQuantity(available));
+            } else {
+                positions.put(entry.getKey(), position.get());
             }
-            positions.put(entry.getKey(), position.get());
+        }
+        if (!unavailable.getUnavailableItems().isEmpty()) {
+            // all or nothing: no reservation, no counter change
+            return new ReserveStockResult()
+                    .setOutcome(ReserveStockOutcome.UNAVAILABLE)
+                    .setUnavailable(unavailable);
         }
 
         var reservedAt = clock.instant();

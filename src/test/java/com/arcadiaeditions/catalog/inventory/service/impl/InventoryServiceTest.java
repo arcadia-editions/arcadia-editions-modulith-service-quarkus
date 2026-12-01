@@ -84,6 +84,51 @@ public class InventoryServiceTest {
     }
 
     @Test
+    void reserveStockUnavailableTest() {
+        // fixtures: SKU-001 available 9; SKU-003 available 2; SKU-004 available 0
+        var input = new ReserveStockInput()
+                .setOrderId("ORD-NEW")
+                .addItems(new ReserveStockItemInput().setSku("SKU-001").setQuantity(1))
+                .addItems(new ReserveStockItemInput().setSku("SKU-003").setQuantity(3))
+                .addItems(new ReserveStockItemInput().setSku("SKU-004").setQuantity(1));
+        var before = inventoryPositionRepository.findAll().stream()
+                .map(p -> p.getSku() + ":" + p.getAvailableQuantity() + "/" + p.getReservedQuantity() + "/"
+                        + p.getSoldQuantity())
+                .sorted()
+                .toList();
+        var reservationsBefore = stockReservationRepository.findAll().size();
+
+        var result = inventoryService.reserveStock(input);
+
+        org.junit.jupiter.api.Assertions.assertEquals(ReserveStockOutcome.UNAVAILABLE, result.getOutcome());
+        org.junit.jupiter.api.Assertions.assertNull(result.getReserved());
+        var unavailable = result.getUnavailable();
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-NEW", unavailable.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                java.util.List.of("SKU-003", "SKU-004"),
+                unavailable.getUnavailableItems().stream().map(StockUnavailableLine::getSku).toList());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                java.util.List.of(3, 1),
+                unavailable.getUnavailableItems().stream()
+                        .map(StockUnavailableLine::getRequestedQuantity)
+                        .toList());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                java.util.List.of(2, 0),
+                unavailable.getUnavailableItems().stream()
+                        .map(StockUnavailableLine::getAvailableQuantity)
+                        .toList());
+
+        org.junit.jupiter.api.Assertions.assertEquals(reservationsBefore, stockReservationRepository.findAll().size());
+        org.junit.jupiter.api.Assertions.assertTrue(reservationsOf("ORD-NEW").isEmpty());
+        var after = inventoryPositionRepository.findAll().stream()
+                .map(p -> p.getSku() + ":" + p.getAvailableQuantity() + "/" + p.getReservedQuantity() + "/"
+                        + p.getSoldQuantity())
+                .sorted()
+                .toList();
+        org.junit.jupiter.api.Assertions.assertEquals(before, after);
+    }
+
+    @Test
     void releaseStockTest() { // TODO: implement this test
     }
 
