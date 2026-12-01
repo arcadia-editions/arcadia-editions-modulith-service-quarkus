@@ -27,6 +27,8 @@ import com.arcadiaeditions.payments.processing.application.port.driven.provider.
 import com.arcadiaeditions.payments.processing.domain.PaymentStatus;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptured;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentFailed;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentRetried;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.common.http.TestHTTPEndpoint;
@@ -75,7 +77,10 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
     public static class ProbeProfile implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
-            return Map.of(PROBE_FLAG, "true");
+            return Map.of(
+                    PROBE_FLAG, "true",
+                    "arcadia.payments.retry.first-backoff", "PT0.2S",
+                    "arcadia.payments.retry.second-backoff", "PT0.2S");
         }
     }
 
@@ -152,6 +157,8 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
     @ApplicationScoped
     static class EventsRecorder {
         static final Map<String, PaymentAuthorized> paymentAuthorized = new ConcurrentHashMap<>();
+        static final Map<String, java.util.List<PaymentFailed>> paymentFailed = new ConcurrentHashMap<>();
+        static final Map<String, java.util.List<PaymentRetried>> paymentRetried = new ConcurrentHashMap<>();
         static final Map<String, PaymentCaptured> paymentCaptured = new ConcurrentHashMap<>();
         static final Map<String, OrderConfirmationSent> orderConfirmationSent = new ConcurrentHashMap<>();
 
@@ -161,6 +168,18 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         static final Map<String, StockReleased> stockReleased = new ConcurrentHashMap<>();
         static final Map<String, OrderCancelledNotificationSent> orderCancelledNotificationSent =
                 new ConcurrentHashMap<>();
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentFailed event) {
+            paymentFailed
+                    .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentRetried event) {
+            paymentRetried
+                    .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(event);
+        }
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) StockReleased event) {
             stockReleased.put(event.getOrderId(), event);
@@ -363,6 +382,34 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             return null;
         }));
         assertEquals(before, counters("SKU-002"));
+    }
+
+    /** Bounded retry (place-order-flow.zfl:124-146): pm_fail_once fails the first authorization, then authorizes. */
+    @Test
+    void retry_paymentFailedOnceThenCompleted() throws Exception {
+        var response = startCheckout(
+                "CUS-FLOW-005", "flow.retry@example.com", "pm_fail_once", "SKU-002", 1, new BigDecimal("29.99"));
+        assertEquals(201, response.statusCode(), response.body());
+        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.orderConfirmationSent.containsKey(orderId));
+        assertEquals(1, EventsRecorder.paymentFailed.getOrDefault(orderId, java.util.List.of()).size());
+        assertEquals(1, EventsRecorder.paymentRetried.getOrDefault(orderId, java.util.List.of()).size());
+        assertTrue(EventsRecorder.paymentAuthorized.containsKey(orderId), "PaymentAuthorized");
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(PaymentStatus.CAPTURED, payment.getStatus());
+            assertEquals(2, payment.getAttemptCount());
+            assertEquals(
+                    OrderStatus.CONFIRMED,
+                    orderRepository.findByOrderId(orderId).orElseThrow().getStatus());
+            return null;
+        }));
+        // still exactly one of each after the flow settled
+        assertEquals(1, EventsRecorder.paymentFailed.get(orderId).size());
+        assertEquals(1, EventsRecorder.paymentRetried.get(orderId).size());
     }
 
     record Counters(int available, int reserved, int sold) {}
