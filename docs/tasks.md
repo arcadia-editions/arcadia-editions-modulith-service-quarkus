@@ -407,9 +407,10 @@ review: [ ]
       tests: OrdersCheckoutApiIntegrationTest
       done: claude-sonnet sonnet
       blocked by: T-04
-- [/] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems; PaymentsProcessingServiceImpl voidPayment formatting (payment =paymentRepository); PlaceOrderFlowTest javadoc names notificationFailed too, the notificationFailed test asserts reason mailbox_unavailable, and NotificationDeliveryFailed is recorded in a list so the test proves exactly one (review-S10)
+- [x] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems; PaymentsProcessingServiceImpl voidPayment formatting (payment =paymentRepository); PlaceOrderFlowTest javadoc names notificationFailed too, the notificationFailed test asserts reason mailbox_unavailable, and NotificationDeliveryFailed is recorded in a list so the test proves exactly one (review-S10)
       tests: OrdersCheckoutApiIntegrationTest, OrdersCheckoutServiceTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S2.md (standards)
+      done: claude-sonnet sonnet
 - [x] T-59 mechanical AFK cancelOrderConfirmedMovesToCancelledTest uses a CONFIRMED fixture (ORD-017 or ORD-004), so the CONFIRMED -> CANCELLED transition is proved (ORD-003 is CREATED)
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:112-114
       test data: data.sql ORD-017
