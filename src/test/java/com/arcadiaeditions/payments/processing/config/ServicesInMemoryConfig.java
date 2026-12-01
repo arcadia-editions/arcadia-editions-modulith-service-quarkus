@@ -2,6 +2,8 @@ package com.arcadiaeditions.payments.processing.config;
 
 import com.arcadiaeditions.config.TestDataLoader;
 import com.arcadiaeditions.payments.processing.adapter.driven.event.*;
+import com.arcadiaeditions.payments.processing.adapter.driven.provider.StandInPaymentProvider;
+import com.arcadiaeditions.payments.processing.application.port.driven.provider.PaymentProvider;
 import com.arcadiaeditions.payments.processing.application.port.driving.*;
 import com.arcadiaeditions.payments.processing.application.service.*;
 import com.arcadiaeditions.payments.processing.application.service.mapper.*;
@@ -22,14 +24,30 @@ public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
     }
 
     private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
-    protected final PaymentsProcessingService paymentsProcessingService = new PaymentsProcessingServiceImpl(
-            paymentRepository(),
-            Mappers.getMapper(PaymentsProcessingServiceMapper.class),
-            eventPublisher,
-            Mappers.getMapper(EventsMapper.class));
+    private final PaymentProvider paymentProvider = new StandInPaymentProvider();
+    protected final PaymentsProcessingService paymentsProcessingService =
+            paymentsProcessingService(paymentProvider, com.arcadiaeditions.common.TestFlowProperties.defaults());
 
     public PaymentsProcessingService paymentsProcessingService() {
         return paymentsProcessingService;
+    }
+
+    /** Another service over the same repository and event publisher, with its own processor and limits. */
+    public PaymentsProcessingService paymentsProcessingService(
+            PaymentProvider paymentProvider, com.arcadiaeditions.common.FlowProperties flowProperties) {
+        return new PaymentsProcessingServiceImpl(
+                paymentRepository(),
+                Mappers.getMapper(PaymentsProcessingServiceMapper.class),
+                eventPublisher,
+                Mappers.getMapper(EventsMapper.class),
+                paymentProvider,
+                clock,
+                flowProperties,
+                new com.arcadiaeditions.common.Transactions());
+    }
+
+    public PaymentProvider paymentProvider() {
+        return paymentProvider;
     }
 
     static List<Payment> _payments;
