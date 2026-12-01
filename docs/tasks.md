@@ -269,10 +269,11 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-12
-- [/] T-34 mechanical AFK releaseStock on PaymentVoided: CONFIRMED reservations released with PAYMENT_VOIDED, sold back to available
+- [x] T-34 mechanical AFK releaseStock on PaymentVoided: CONFIRMED reservations released with PAYMENT_VOIDED, sold back to available
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
       test data: data.sql ORD-016
       tests: InventoryServiceTest
+      done: grok grok-4.7
       blocked by: T-22
 - [x] T-35 bounded AFK cancelFulfillment: load by orderId; SCHEDULED or READY_TO_SHIP to CANCELLED with cancellationReason = OrderCancelled.reason, emit FulfillmentCancelled; null when no Fulfillment, no-op, no event, when FAILED or CANCELLED
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:311-320, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:116-119, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:151-157
@@ -314,7 +315,7 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-33
-- [ ] T-40 mechanical AFK releaseStock on PaymentVoidFailed: releaseReason PAYMENT_VOID_FAILED
+- [/] T-40 mechanical AFK releaseStock on PaymentVoidFailed: releaseReason PAYMENT_VOID_FAILED
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
       test data: data.sql ORD-025
       tests: InventoryServiceTest
