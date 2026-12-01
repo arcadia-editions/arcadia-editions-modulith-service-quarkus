@@ -373,10 +373,11 @@ review: [ ]
       tests: OrdersCheckoutServiceTest
       done: claude-sonnet sonnet
       blocked by: T-10, T-45
-- [/] T-47 advanced AFK Flow tests reservation expired: (a) no payment: stock released RESERVATION_EXPIRED, Order CANCELLED, OrderCancelledNotificationSent; (b) late authorization after expiry: OrderConfirmationRejected, Payment VOIDED, releaseStock a no-op, a single OrderCancelled; (c) decide with a test whether PaymentDeclined racing the reservation timer releases once (reservations are read without a lock; review-S3 NOT CHECKED)
+- [x] T-47 advanced AFK Flow tests reservation expired: (a) no payment: stock released RESERVATION_EXPIRED, Order CANCELLED, OrderCancelledNotificationSent; (b) late authorization after expiry: OrderConfirmationRejected, Payment VOIDED, releaseStock a no-op, a single OrderCancelled; (c) decide with a test whether PaymentDeclined racing the reservation timer releases once (reservations are read without a lock; review-S3 NOT CHECKED)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:268-309
       test data: data.sql ORD-027, ORD-021, ORD-022
       tests: PlaceOrderFlowTest
+      done: claude-opus opus
       blocked by: T-25, T-33, T-44, T-46
 
 ## S10 notificationFailed
@@ -432,12 +433,12 @@ review: [ ]
       test data: data.sql ORD-016, ORD-007
       tests: PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S6.md (SHOULD FIX T-33)
-- [ ] T-64 bounded AFK S8 review notes: the void-refused flow test asserts the ORD-026 end shape (Payment failureReason carrier_unavailable and voidFailedAt, PaymentVoidFailed reason and failedAt, Fulfillment failureReason, cancelFulfillment stayed a no-op) and uses its own customer id CUS-FLOW-009; the void-failed PaymentsProcessingServiceTest tests use a real reason (carrier_unavailable) and the VOID_FAILED redelivery test counts provider calls (0)
+- [/] T-64 bounded AFK S8 review notes: the void-refused flow test asserts the ORD-026 end shape (Payment failureReason carrier_unavailable and voidFailedAt, PaymentVoidFailed reason and failedAt, Fulfillment failureReason, cancelFulfillment stayed a no-op) and uses its own customer id CUS-FLOW-009; the void-failed PaymentsProcessingServiceTest tests use a real reason (carrier_unavailable) and the VOID_FAILED redelivery test counts provider calls (0)
       tests: PlaceOrderFlowTest, PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S8.md (NOTES)
       blocked by: T-62, T-47
       done: claude-sonnet sonnet
-- [ ] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
+- [/] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-114, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-158
       tests: ModuleBoundariesTest
       blocked by: T-47
