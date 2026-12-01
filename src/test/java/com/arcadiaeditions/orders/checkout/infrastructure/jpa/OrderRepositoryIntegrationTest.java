@@ -41,6 +41,14 @@ public class OrderRepositoryIntegrationTest extends BaseRepositoryIntegrationTes
     }
 
     @Test
+    void findByOrderIdTest() {
+        var order = orderRepository.findByOrderId("ORD-003");
+        Assertions.assertTrue(order.isPresent());
+        Assertions.assertEquals("CUST-003", order.get().getCustomerId());
+        Assertions.assertTrue(orderRepository.findByOrderId("ORD-NOPE").isEmpty());
+    }
+
+    @Test
     void saveTest() {
         var order = new Order();
         order.setOrderId("");

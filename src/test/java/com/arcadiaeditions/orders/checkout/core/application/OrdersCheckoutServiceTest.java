@@ -75,7 +75,43 @@ public class OrdersCheckoutServiceTest {
     }
 
     @Test
-    void confirmOrderTest() { // TODO: implement this test
+    void confirmOrderConfirmedMovesToConfirmedAndEmitsOrderConfirmedTest() {
+        var order = ordersCheckoutService.confirmOrder(new ConfirmOrderInput().setOrderId("ORD-003"));
+
+        assertEquals(OrderStatus.CONFIRMED, order.getStatus());
+        assertEquals(Instant.parse("2026-10-14T10:00:00Z"), order.getConfirmedAt());
+        assertEquals(OrderStatus.CONFIRMED, orderRepository.findByOrderId("ORD-003").orElseThrow().getStatus());
+
+        var events = context.eventPublisher().getEvents();
+        assertEquals(1, events.size());
+        var confirmed = (com.arcadiaeditions.orders.checkout.core.domain.events.OrderConfirmed) events.get(0);
+        assertEquals("ORD-003", confirmed.getOrderId());
+        assertEquals("CUST-003", confirmed.getCustomerId());
+        assertEquals(Instant.parse("2026-10-14T10:00:00Z"), confirmed.getConfirmedAt());
+        assertEquals(1, confirmed.getItems().size());
+        assertEquals("SKU-002", confirmed.getItems().get(0).getSku());
+        assertEquals(1, confirmed.getItems().get(0).getQuantity());
+        assertEquals("28003", confirmed.getShippingAddress().getPostalCode());
+
+        var reservations = context.inventoryContext().stockReservationRepository().findByOrderId("ORD-003");
+        assertTrue(reservations.stream().allMatch(r -> r.getStatus()
+                == com.arcadiaeditions.catalog.inventory.domain.ReservationStatus.CONFIRMED));
+    }
+
+    @Test
+    void confirmOrderRedeliveryOnConfirmedReturnsOrderWithoutEventTest() {
+        var order = ordersCheckoutService.confirmOrder(new ConfirmOrderInput().setOrderId("ORD-004"));
+
+        assertEquals(OrderStatus.CONFIRMED, order.getStatus());
+        assertEquals("ORD-004", order.getOrderId());
+        assertEquals(0, context.eventPublisher().getEvents().size());
+    }
+
+    @Test
+    void confirmOrderUnknownOrderNotFoundTest() {
+        org.junit.jupiter.api.Assertions.assertThrows(
+                java.util.NoSuchElementException.class,
+                () -> ordersCheckoutService.confirmOrder(new ConfirmOrderInput().setOrderId("ORD-NOPE")));
     }
 
     @Test
