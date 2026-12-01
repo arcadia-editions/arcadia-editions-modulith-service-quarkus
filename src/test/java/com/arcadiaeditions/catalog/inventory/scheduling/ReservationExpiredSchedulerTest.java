@@ -5,6 +5,7 @@ import com.arcadiaeditions.catalog.inventory.domain.*;
 import com.arcadiaeditions.catalog.inventory.domain.events.StockReleased;
 import com.arcadiaeditions.catalog.inventory.service.InventoryService;
 import com.arcadiaeditions.catalog.inventory.service.dtos.ExpireReservationInput;
+import com.arcadiaeditions.common.TestFlowProperties;
 import com.arcadiaeditions.common.Transactions;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +28,11 @@ public class ReservationExpiredSchedulerTest {
 
     private ReservationExpiredScheduler scheduler(InventoryService inventoryService) {
         return new ReservationExpiredScheduler(
-                context.stockReservationRepository(), inventoryService, new Transactions(), context.clock());
+                context.stockReservationRepository(),
+                inventoryService,
+                new Transactions(),
+                context.clock(),
+                TestFlowProperties.defaults());
     }
 
     private List<StockReservation> reservationsOf(String orderId) {

@@ -689,7 +689,7 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         var before = counters("SKU-002");
 
         var response = startCheckout(
-                "CUS-FLOW-002", "flow.nomail@fail.invalid", "pm_decline", "SKU-002", 1, new BigDecimal("29.99"));
+                "CUS-FLOW-015", "flow.nomail@fail.invalid", "pm_decline", "SKU-002", 1, new BigDecimal("29.99"));
         assertEquals(201, response.statusCode(), response.body());
         var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
 
@@ -988,73 +988,77 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
     void orderCancelled_reservationExpiredWithNoPayment() throws Exception {
         var before = counters("SKU-002");
         PaymentsProcessingProbe.dropAuthorization.add("CUS-FLOW-009");
-
-        var response = startCheckout(
-                "CUS-FLOW-009", "flow.expired@example.com", "pm_ok", "SKU-002", 1, new BigDecimal("29.99"));
-        assertEquals(201, response.statusCode(), response.body());
-        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
-        assertEquals(
-                new Counters(before.available() - 1, before.reserved() + 1, before.sold()), counters("SKU-002"));
-        var expiresAt = expiresAt(orderId);
-        assertEquals(TestClock.NOW.plus(flowProperties.reservation().window()), expiresAt);
-
-        var fired = fireReservationExpired(orderId);
-        assertTrue(fired.contains(orderId), fired.toString());
-
-        await().atMost(Duration.ofSeconds(30))
-                .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
-        var sent = EventsRecorder.orderCancelledNotificationSent.get(orderId);
-        assertEquals("flow.expired@example.com", sent.getRecipient());
-        assertEquals("RESERVATION_EXPIRED", sent.getReason());
-        assertNotNull(sent.getSentAt());
-        assertEquals(StockReleaseReason.RESERVATION_EXPIRED, EventsRecorder.stockReleased.get(orderId).getReason());
-
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
-            assertTrue(paymentRepository.findByOrderId(orderId).isEmpty(), "no Payment");
-
-            var reservations = stockReservationRepository.findByOrderId(orderId);
-            assertEquals(1, reservations.size());
-            assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
-            assertEquals(StockReleaseReason.RESERVATION_EXPIRED, reservations.get(0).getReleaseReason());
-            assertEquals(expiresAt, reservations.get(0).getReleasedAt());
-
-            var order = orderRepository.findByOrderId(orderId).orElseThrow();
-            assertEquals(OrderStatus.CANCELLED, order.getStatus());
-            assertEquals("RESERVATION_EXPIRED", order.getCancellationReason());
-
-            var notification = notificationRepository
-                    .findByOrderIdAndType(orderId, NotificationType.ORDER_CANCELLED)
-                    .orElseThrow();
-            assertEquals(NotificationStatus.SENT, notification.getStatus());
-            return null;
-        }));
-        assertEquals(before, counters("SKU-002"));
-        assertEquals(1, EventsRecorder.stockReleasedAll.get(orderId).size(), "one StockReleased");
-        assertEquals(1, EventsRecorder.orderCancelled.get(orderId).size(), "one OrderCancelled");
-
-        // fixtures: ORD-027 released by this run or an earlier one, ORD-028 left to payments
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
-            var ord027 = stockReservationRepository.findByOrderId("ORD-027").get(0);
-            assertEquals(ReservationStatus.RELEASED, ord027.getStatus());
-            assertEquals(StockReleaseReason.RESERVATION_EXPIRED, ord027.getReleaseReason());
-            var order027 = orderRepository.findByOrderId("ORD-027").orElseThrow();
-            assertEquals(OrderStatus.CANCELLED, order027.getStatus());
-            assertEquals("RESERVATION_EXPIRED", order027.getCancellationReason());
+        try {
+            var response = startCheckout(
+                    "CUS-FLOW-009", "flow.expired@example.com", "pm_ok", "SKU-002", 1, new BigDecimal("29.99"));
+            assertEquals(201, response.statusCode(), response.body());
+            var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
             assertEquals(
-                    NotificationStatus.SENT,
-                    notificationRepository
-                            .findByOrderIdAndType("ORD-027", NotificationType.ORDER_CANCELLED)
-                            .orElseThrow()
-                            .getStatus());
+                    new Counters(before.available() - 1, before.reserved() + 1, before.sold()), counters("SKU-002"));
+            var expiresAt = expiresAt(orderId);
+            assertEquals(TestClock.NOW.plus(flowProperties.reservation().window()), expiresAt);
 
+            var fired = fireReservationExpired(orderId);
+            assertTrue(fired.contains(orderId), fired.toString());
+
+            await().atMost(Duration.ofSeconds(30))
+                    .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
+            var sent = EventsRecorder.orderCancelledNotificationSent.get(orderId);
+            assertEquals("flow.expired@example.com", sent.getRecipient());
+            assertEquals("RESERVATION_EXPIRED", sent.getReason());
+            assertNotNull(sent.getSentAt());
             assertEquals(
-                    ReservationStatus.RESERVED,
-                    stockReservationRepository.findByOrderId("ORD-028").get(0).getStatus());
-            assertEquals(
-                    OrderStatus.CREATED,
-                    orderRepository.findByOrderId("ORD-028").orElseThrow().getStatus());
-            return null;
-        }));
+                    StockReleaseReason.RESERVATION_EXPIRED, EventsRecorder.stockReleased.get(orderId).getReason());
+
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+                assertTrue(paymentRepository.findByOrderId(orderId).isEmpty(), "no Payment");
+
+                var reservations = stockReservationRepository.findByOrderId(orderId);
+                assertEquals(1, reservations.size());
+                assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+                assertEquals(StockReleaseReason.RESERVATION_EXPIRED, reservations.get(0).getReleaseReason());
+                assertEquals(expiresAt, reservations.get(0).getReleasedAt());
+
+                var order = orderRepository.findByOrderId(orderId).orElseThrow();
+                assertEquals(OrderStatus.CANCELLED, order.getStatus());
+                assertEquals("RESERVATION_EXPIRED", order.getCancellationReason());
+
+                var notification = notificationRepository
+                        .findByOrderIdAndType(orderId, NotificationType.ORDER_CANCELLED)
+                        .orElseThrow();
+                assertEquals(NotificationStatus.SENT, notification.getStatus());
+                return null;
+            }));
+            assertEquals(before, counters("SKU-002"));
+            assertEquals(1, EventsRecorder.stockReleasedAll.get(orderId).size(), "one StockReleased");
+            assertEquals(1, EventsRecorder.orderCancelled.get(orderId).size(), "one OrderCancelled");
+
+            // fixtures: ORD-027 released by this run or an earlier one, ORD-028 left to payments
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+                var ord027 = stockReservationRepository.findByOrderId("ORD-027").get(0);
+                assertEquals(ReservationStatus.RELEASED, ord027.getStatus());
+                assertEquals(StockReleaseReason.RESERVATION_EXPIRED, ord027.getReleaseReason());
+                var order027 = orderRepository.findByOrderId("ORD-027").orElseThrow();
+                assertEquals(OrderStatus.CANCELLED, order027.getStatus());
+                assertEquals("RESERVATION_EXPIRED", order027.getCancellationReason());
+                assertEquals(
+                        NotificationStatus.SENT,
+                        notificationRepository
+                                .findByOrderIdAndType("ORD-027", NotificationType.ORDER_CANCELLED)
+                                .orElseThrow()
+                                .getStatus());
+
+                assertEquals(
+                        ReservationStatus.RESERVED,
+                        stockReservationRepository.findByOrderId("ORD-028").get(0).getStatus());
+                assertEquals(
+                        OrderStatus.CREATED,
+                        orderRepository.findByOrderId("ORD-028").orElseThrow().getStatus());
+                return null;
+            }));
+        } finally {
+            PaymentsProcessingProbe.dropAuthorization.remove("CUS-FLOW-009");
+        }
     }
 
     /**

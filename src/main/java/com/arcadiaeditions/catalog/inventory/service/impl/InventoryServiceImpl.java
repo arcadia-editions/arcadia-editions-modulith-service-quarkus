@@ -8,6 +8,9 @@ import com.arcadiaeditions.catalog.inventory.repository.jpa.*;
 import com.arcadiaeditions.catalog.inventory.service.*;
 import com.arcadiaeditions.catalog.inventory.service.dtos.*;
 import com.arcadiaeditions.catalog.inventory.service.impl.mappers.*;
+import com.arcadiaeditions.payments.processing.application.port.driving.PaymentsProcessingService;
+import com.arcadiaeditions.payments.processing.application.port.driving.dto.GetPaymentStatusInput;
+import com.arcadiaeditions.payments.processing.domain.GetPaymentStatusOutcome;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -34,8 +37,7 @@ public class InventoryServiceImpl implements InventoryService {
 
     private final EventPublisher eventPublisher;
     private final EventsMapper eventsMapper;
-    private final com.arcadiaeditions.payments.processing.application.port.driving.PaymentsProcessingService
-            paymentsProcessingService;
+    private final PaymentsProcessingService paymentsProcessingService;
 
     private final Logger log = LoggerFactory.getLogger(getClass());
 
@@ -48,8 +50,7 @@ public class InventoryServiceImpl implements InventoryService {
             InventoryServiceMapper inventoryServiceMapper,
             EventPublisher eventPublisher,
             EventsMapper eventsMapper,
-            com.arcadiaeditions.payments.processing.application.port.driving.PaymentsProcessingService
-                    paymentsProcessingService) {
+            PaymentsProcessingService paymentsProcessingService) {
 
         this.stockReservationRepository = stockReservationRepository;
         this.inventoryPositionRepository = inventoryPositionRepository;
@@ -205,8 +206,8 @@ public class InventoryServiceImpl implements InventoryService {
         }
         // only NO_PAYMENT releases; STARTED: payment owns the end
         var paymentStatus = paymentsProcessingService.getPaymentStatus(
-                new com.arcadiaeditions.payments.processing.application.port.driving.dto.GetPaymentStatusInput().setOrderId(input.getOrderId()));
-        if (paymentStatus.getOutcome() != com.arcadiaeditions.payments.processing.domain.GetPaymentStatusOutcome.NO_PAYMENT) {
+                new GetPaymentStatusInput().setOrderId(input.getOrderId()));
+        if (paymentStatus.getOutcome() != GetPaymentStatusOutcome.NO_PAYMENT) {
             return List.of();
         }
         return release(
