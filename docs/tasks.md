@@ -152,10 +152,11 @@ path: OrderCreated > authorizePayment[declined] > PaymentDeclined > releaseStock
       > sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [/] T-21 bounded AFK authorizePayment declined branch: DECLINED with declinedAt and reason card_declined, emit PaymentDeclined, no retry
+- [x] T-21 bounded AFK authorizePayment declined branch: DECLINED with declinedAt and reason card_declined, emit PaymentDeclined, no retry
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:114-122, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:125-128, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:181-189
       test data: data.sql ORD-010
       tests: PaymentsProcessingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-08
 - [x] T-22 bounded AFK releaseStock: the order's RESERVED or CONFIRMED reservations become RELEASED with the releaseReason of the triggering event type (PAYMENT_DECLINED here), counters back to available; no-op, no event, when they are already RELEASED; one StockReleased per order
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:254-266, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:167-178
@@ -184,7 +185,7 @@ path: OrderCreated > authorizePayment[failed] > PaymentFailed > retryPayment[ret
       > reauthorizePayment[authorized] > PaymentAuthorized > ... > end completed
 review: [ ]
 
-- [ ] T-26 bounded AFK authorizePayment failed branch: FAILED with attemptCount and failureReason (processor_unavailable, processor_timeout, processor_error), emit PaymentFailed
+- [/] T-26 bounded AFK authorizePayment failed branch: FAILED with attemptCount and failureReason (processor_unavailable, processor_timeout, processor_error), emit PaymentFailed
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:114-122, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:191-198
       test data: data.sql ORD-008
       tests: PaymentsProcessingServiceTest
