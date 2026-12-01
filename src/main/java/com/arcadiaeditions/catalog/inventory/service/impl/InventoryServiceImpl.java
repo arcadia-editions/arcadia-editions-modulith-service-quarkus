@@ -34,6 +34,8 @@ public class InventoryServiceImpl implements InventoryService {
 
     private final EventPublisher eventPublisher;
     private final EventsMapper eventsMapper;
+    private final com.arcadiaeditions.payments.processing.application.port.driving.PaymentsProcessingService
+            paymentsProcessingService;
 
     private final Logger log = LoggerFactory.getLogger(getClass());
 
@@ -45,7 +47,9 @@ public class InventoryServiceImpl implements InventoryService {
             com.arcadiaeditions.common.FlowProperties flowProperties,
             InventoryServiceMapper inventoryServiceMapper,
             EventPublisher eventPublisher,
-            EventsMapper eventsMapper) {
+            EventsMapper eventsMapper,
+            com.arcadiaeditions.payments.processing.application.port.driving.PaymentsProcessingService
+                    paymentsProcessingService) {
 
         this.stockReservationRepository = stockReservationRepository;
         this.inventoryPositionRepository = inventoryPositionRepository;
@@ -56,6 +60,7 @@ public class InventoryServiceImpl implements InventoryService {
 
         this.eventPublisher = eventPublisher;
         this.eventsMapper = eventsMapper;
+        this.paymentsProcessingService = paymentsProcessingService;
     }
 
     @Override
@@ -126,10 +131,19 @@ public class InventoryServiceImpl implements InventoryService {
                 .filter(r -> r.getStatus() == ReservationStatus.RESERVED
                         || r.getStatus() == ReservationStatus.CONFIRMED)
                 .toList();
+        return release(
+                input.getOrderId(), input.getReason(), releasable, StockReservationTransitions::ensureCanReleaseStock);
+    }
+
+    private List<StockReservation> release(
+            String orderId,
+            StockReleaseReason reason,
+            List<StockReservation> releasable,
+            java.util.function.Consumer<StockReservation> ensureCan) {
         if (releasable.isEmpty()) {
             return List.of();
         }
-        releasable.forEach(StockReservationTransitions::ensureCanReleaseStock);
+        releasable.forEach(ensureCan);
 
         var releasedAt = clock.instant();
         // back to available: RESERVED leaves reserved, CONFIRMED leaves sold
@@ -141,7 +155,7 @@ public class InventoryServiceImpl implements InventoryService {
             reservation
                     .setStatus(ReservationStatus.RELEASED)
                     .setReleasedAt(releasedAt)
-                    .setReleaseReason(input.getReason());
+                    .setReleaseReason(reason);
         }
         // one position per sku, locked in sku order (stable lock order)
         var skus = new TreeSet<String>();
@@ -163,8 +177,8 @@ public class InventoryServiceImpl implements InventoryService {
 
         // emit events: one StockReleased per order
         var event = new StockReleased()
-                .setOrderId(input.getOrderId())
-                .setReason(input.getReason())
+                .setOrderId(orderId)
+                .setReason(reason)
                 .setReleasedAt(releasedAt);
         saved.forEach(r -> event.addItems(new StockReleasedItem()
                 .setReservationId(r.getReservationId())
@@ -176,25 +190,29 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     public List<StockReservation> expireReservation(ExpireReservationInput input) {
-        // TODO: call PaymentsProcessingZdl PaymentsProcessingService.getPaymentStatus(GetPaymentStatusInput) ->
-        // GetPaymentStatusResult
 
         log.debug("Request expireReservation: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the StockReservation(s) this transition applies to, e.g. by a correlation key in
-        // the input
-        java.util.List<StockReservation> stockReservations = java.util.List.of();
-        for (var existingStockReservation : stockReservations) {
-            StockReservationTransitions.ensureCanExpireReservation(existingStockReservation);
-            inventoryServiceMapper.update(existingStockReservation, input);
-            existingStockReservation.setStatus(ReservationStatus.RELEASED);
+        // no-op, no event, when no line is RESERVED or the deadline has not passed (late/early fire)
+        var now = clock.instant();
+        var expired = stockReservationRepository.findByOrderId(input.getOrderId()).stream()
+                .filter(r -> r.getStatus() == ReservationStatus.RESERVED)
+                .filter(r -> !r.getExpiresAt().isAfter(now))
+                .toList();
+        if (expired.isEmpty()) {
+            return List.of();
         }
-        stockReservations = stockReservationRepository.saveAll(stockReservations);
-        // emit events
-        for (var eventSource : stockReservations) {
-            eventPublisher.onStockReleased(eventsMapper.asStockReleased(eventSource));
+        // only NO_PAYMENT releases; STARTED: payment owns the end
+        var paymentStatus = paymentsProcessingService.getPaymentStatus(
+                new com.arcadiaeditions.payments.processing.application.port.driving.dto.GetPaymentStatusInput().setOrderId(input.getOrderId()));
+        if (paymentStatus.getOutcome() != com.arcadiaeditions.payments.processing.domain.GetPaymentStatusOutcome.NO_PAYMENT) {
+            return List.of();
         }
-        return stockReservations;
+        return release(
+                input.getOrderId(),
+                StockReleaseReason.RESERVATION_EXPIRED,
+                expired,
+                StockReservationTransitions::ensureCanExpireReservation);
     }
 
     @Override
