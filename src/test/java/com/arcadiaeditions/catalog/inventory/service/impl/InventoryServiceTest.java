@@ -91,7 +91,64 @@ public class InventoryServiceTest {
     void expireReservationTest() { // TODO: implement this test
     }
 
+    private java.util.List<StockReservation> reservationsOf(String orderId) {
+        return stockReservationRepository.findAll().stream()
+                .filter(r -> orderId.equals(r.getOrderId()))
+                .toList();
+    }
+
     @Test
-    void confirmStockReservationTest() { // TODO: implement this test
+    void confirmStockReservationTest() {
+        // fixtures: ORD-003 one RESERVED line SKU-002 x1; SKU-002 available 20, reserved 7, sold 6
+        var result = inventoryService.confirmStockReservation(new ConfirmStockReservationInput().setOrderId("ORD-003"));
+
+        var now = context.clock().instant();
+        org.junit.jupiter.api.Assertions.assertEquals(ConfirmStockReservationOutcome.CONFIRMED, result.getOutcome());
+        org.junit.jupiter.api.Assertions.assertNull(result.getNotHeld());
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-003", result.getConfirmed().getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(now, result.getConfirmed().getConfirmedAt());
+
+        var reservations = reservationsOf("ORD-003");
+        org.junit.jupiter.api.Assertions.assertEquals(1, reservations.size());
+        org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.CONFIRMED, reservations.get(0).getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(now, reservations.get(0).getConfirmedAt());
+
+        org.junit.jupiter.api.Assertions.assertEquals(20, position("SKU-002").getAvailableQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(6, position("SKU-002").getReservedQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(7, position("SKU-002").getSoldQuantity());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.catalog.inventory.domain.events.StockReservationConfirmed) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-003", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(now, event.getConfirmedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().size());
+        org.junit.jupiter.api.Assertions.assertEquals("RES-004", event.getItems().get(0).getReservationId());
+        org.junit.jupiter.api.Assertions.assertEquals("SKU-002", event.getItems().get(0).getSku());
+        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().get(0).getQuantity());
+    }
+
+    @Test
+    void confirmStockReservationTwoLinesTest() {
+        // fixtures: ORD-002 RESERVED SKU-002 x2 and SKU-003 x1; SKU-003 available 2, reserved 1, sold 1
+        var result = inventoryService.confirmStockReservation(new ConfirmStockReservationInput().setOrderId("ORD-002"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(ConfirmStockReservationOutcome.CONFIRMED, result.getOutcome());
+        var reservations = reservationsOf("ORD-002");
+        org.junit.jupiter.api.Assertions.assertEquals(2, reservations.size());
+        for (var r : reservations) {
+            org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.CONFIRMED, r.getStatus());
+            org.junit.jupiter.api.Assertions.assertEquals(context.clock().instant(), r.getConfirmedAt());
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(5, position("SKU-002").getReservedQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(8, position("SKU-002").getSoldQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(2, position("SKU-003").getAvailableQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(0, position("SKU-003").getReservedQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(2, position("SKU-003").getSoldQuantity());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.catalog.inventory.domain.events.StockReservationConfirmed) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals(2, event.getItems().size());
     }
 }

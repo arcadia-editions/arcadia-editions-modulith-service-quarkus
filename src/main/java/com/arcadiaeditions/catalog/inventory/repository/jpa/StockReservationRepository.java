@@ -21,4 +21,6 @@ public interface StockReservationRepository {
     List<StockReservation> findAll();
 
     List<StockReservation> findAll(int page, int size);
+
+    List<StockReservation> findByOrderId(String orderId);
 }

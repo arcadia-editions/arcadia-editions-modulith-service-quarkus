@@ -24,4 +24,11 @@ public class StockReservationRepositoryInMemory extends InMemoryJpaRepository<St
 
         return next;
     }
+
+    @Override
+    public java.util.List<StockReservation> findByOrderId(String orderId) {
+        return entities.values().stream()
+                .filter(r -> orderId.equals(r.getOrderId()))
+                .toList();
+    }
 }
