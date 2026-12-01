@@ -153,8 +153,63 @@ public class FulfillmentShippingServiceTest {
         org.junit.jupiter.api.Assertions.assertNull(scheduled.reason());
     }
 
+    static RecordPaymentCapturedInput capturedInput(String orderId, Instant capturedAt) {
+        return new RecordPaymentCapturedInput().setOrderId(orderId).setCapturedAt(capturedAt);
+    }
+
     @Test
-    void recordPaymentCapturedTest() { // TODO: implement this test
+    void recordPaymentCapturedTest() {
+        // ORD-023: SCHEDULED, no paymentCapturedAt
+        var capturedAt = Instant.parse("2026-10-14T09:50:48Z");
+
+        var fulfillment = fulfillmentShippingService.recordPaymentCaptured(capturedInput("ORD-023", capturedAt));
+
+        org.junit.jupiter.api.Assertions.assertNotNull(fulfillment);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-023", fulfillment.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(capturedAt, fulfillment.getPaymentCapturedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.SCHEDULED, fulfillment.getStatus());
+        var stored = fulfillmentsOf("ORD-023");
+        org.junit.jupiter.api.Assertions.assertEquals(1, stored.size());
+        org.junit.jupiter.api.Assertions.assertEquals(capturedAt, stored.get(0).getPaymentCapturedAt());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void recordPaymentCapturedRedeliveryIsNoOpTest() {
+        // ORD-001: paymentCapturedAt already set (2026-09-26T13:06:35Z)
+        var fulfillment = fulfillmentShippingService.recordPaymentCaptured(
+                capturedInput("ORD-001", Instant.parse("2026-10-14T09:59:00Z")));
+
+        org.junit.jupiter.api.Assertions.assertNotNull(fulfillment);
+        org.junit.jupiter.api.Assertions.assertEquals(
+                Instant.parse("2026-09-26T13:06:35Z"), fulfillment.getPaymentCapturedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.SCHEDULED, fulfillment.getStatus());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void recordPaymentCapturedWithoutFulfillmentTest() {
+        // ORD-014: no Fulfillment
+        var before = fulfillmentRepository.findAll().size();
+
+        var fulfillment = fulfillmentShippingService.recordPaymentCaptured(capturedInput("ORD-014", NOW));
+
+        org.junit.jupiter.api.Assertions.assertNull(fulfillment);
+        org.junit.jupiter.api.Assertions.assertEquals(before, fulfillmentRepository.findAll().size());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void recordPaymentCapturedNotScheduledIsNoOpTest() {
+        // ORD-007: FAILED fulfillment
+        var fulfillment = fulfillmentShippingService.recordPaymentCaptured(capturedInput("ORD-007", NOW));
+
+        org.junit.jupiter.api.Assertions.assertNotNull(fulfillment);
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.FAILED, fulfillment.getStatus());
+        org.junit.jupiter.api.Assertions.assertNull(fulfillment.getPaymentCapturedAt());
     }
 
     @Test
