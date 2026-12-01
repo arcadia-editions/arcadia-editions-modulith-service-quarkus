@@ -313,7 +313,83 @@ public class FulfillmentShippingServiceTest {
                 () -> fulfillmentShippingService.markReadyToShip(id));
     }
 
+    static CancelFulfillmentInput cancelInput(String orderId) {
+        return new CancelFulfillmentInput().setOrderId(orderId).setReason("PAYMENT_VOIDED");
+    }
+
     @Test
-    void cancelFulfillmentTest() { // TODO: implement this test
+    void cancelFulfillmentTest() {
+        // ORD-013: SCHEDULED, OrderCancelled after capture failure
+        var fulfillment = fulfillmentShippingService.cancelFulfillment(cancelInput("ORD-013"));
+
+        org.junit.jupiter.api.Assertions.assertNotNull(fulfillment);
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.CANCELLED, fulfillment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals("PAYMENT_VOIDED", fulfillment.getCancellationReason());
+        org.junit.jupiter.api.Assertions.assertEquals(NOW, fulfillment.getCancelledAt());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                FulfillmentStatus.CANCELLED, fulfillmentsOf("ORD-013").get(0).getStatus());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.fulfillment.shipping.domain.events.FulfillmentCancelled) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals(fulfillment.getFulfillmentId(), event.getFulfillmentId());
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-013", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("PAYMENT_VOIDED", event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(NOW, event.getCancelledAt());
+    }
+
+    @Test
+    void cancelFulfillmentReadyToShipTest() {
+        // ORD-023 made READY_TO_SHIP: also cancellable
+        fulfillmentShippingService.recordPaymentCaptured(capturedInput("ORD-023", NOW));
+        fulfillmentShippingService.markReadyToShip(idOf("ORD-023"));
+        context.eventPublisher().getEvents().clear();
+
+        var fulfillment = fulfillmentShippingService.cancelFulfillment(cancelInput("ORD-023"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.CANCELLED, fulfillment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                1, context.eventPublisher().getEvents().size());
+    }
+
+    @Test
+    void cancelFulfillmentRedeliveryIsNoOpTest() {
+        // ORD-024: already CANCELLED
+        var before = fulfillmentsOf("ORD-024").get(0);
+        var cancelledAt = before.getCancelledAt();
+
+        fulfillmentShippingService.cancelFulfillment(cancelInput("ORD-024"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.CANCELLED, before.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(cancelledAt, before.getCancelledAt());
+        org.junit.jupiter.api.Assertions.assertEquals("PAYMENT_VOIDED", before.getCancellationReason());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void cancelFulfillmentFailedIsNoOpTest() {
+        // ORD-019: FAILED stays FAILED
+        var failed = fulfillmentsOf("ORD-019").get(0);
+
+        fulfillmentShippingService.cancelFulfillment(cancelInput("ORD-019"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.FAILED, failed.getStatus());
+        org.junit.jupiter.api.Assertions.assertNull(failed.getCancelledAt());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void cancelFulfillmentWithoutFulfillmentTest() {
+        // ORD-014: cancelled by decline, no Fulfillment
+        var count = fulfillmentRepository.findAll().size();
+
+        org.junit.jupiter.api.Assertions.assertNull(fulfillmentShippingService.cancelFulfillment(cancelInput("ORD-014")));
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                count, fulfillmentRepository.findAll().size());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                context.eventPublisher().getEvents().isEmpty());
     }
 }
