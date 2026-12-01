@@ -136,10 +136,11 @@ review: [ ]
       test data: data.sql SKU-004, SKU-001 quantity 100
       tests: OrdersCheckoutServiceTest, OrdersCheckoutApiIntegrationTest
       blocked by: T-07, T-17
-- [/] T-19 bounded AFK sendStockUnavailableNotification sent branch: type STOCK_UNAVAILABLE with the skus, idempotent by orderId and type, emit StockUnavailableNotificationSent
+- [x] T-19 bounded AFK sendStockUnavailableNotification sent branch: type STOCK_UNAVAILABLE with the skus, idempotent by orderId and type, emit StockUnavailableNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:223-234, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:92-94, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:112-121
       test data: data.sql ORD-020
       tests: NotificationsConsumerServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-15
 - [ ] T-20 bounded AFK Flow test stockGone: 409, StockUnavailableNotificationSent, no Order stored, stock counters unchanged
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:340-345
@@ -169,7 +170,7 @@ review: [ ]
       test data: data.sql ORD-018, ORD-014 (already CANCELLED)
       tests: OrdersCheckoutServiceTest
       blocked by: T-10
-- [ ] T-24 bounded AFK sendOrderCancelledNotification sent branch: type ORDER_CANCELLED with the reason (for PAYMENT_VOID_FAILED the message says the hold may still show), idempotent by orderId and type, emit OrderCancelledNotificationSent
+- [/] T-24 bounded AFK sendOrderCancelledNotification sent branch: type ORDER_CANCELLED with the reason (for PAYMENT_VOID_FAILED the message says the hold may still show), idempotent by orderId and type, emit OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:322-334, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:96-98, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:123-133
       test data: data.sql ORD-014 (redelivery), ORD-018
       tests: NotificationsConsumerServiceTest
@@ -185,12 +186,13 @@ path: OrderCreated > authorizePayment[failed] > PaymentFailed > retryPayment[ret
       > reauthorizePayment[authorized] > PaymentAuthorized > ... > end completed
 review: [ ]
 
-- [/] T-26 bounded AFK authorizePayment failed branch: FAILED with attemptCount and failureReason (processor_unavailable, processor_timeout, processor_error), emit PaymentFailed
+- [x] T-26 bounded AFK authorizePayment failed branch: FAILED with attemptCount and failureReason (processor_unavailable, processor_timeout, processor_error), emit PaymentFailed
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:114-122, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:191-198
       test data: data.sql ORD-008
       tests: PaymentsProcessingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-08
-- [ ] T-27 bounded AFK retryPayment: add the missing PaymentFailed listener; null, no event, when there is no Payment; no-op, no event, unless the Payment is FAILED and input.attemptCount == Payment.attemptCount (redelivery); never increments attemptCount; retried below 3 attempts (emit PaymentRetried), retry-exhausted at 3 (RETRY_EXHAUSTED, emit PaymentRetryExhausted)
+- [/] T-27 bounded AFK retryPayment: add the missing PaymentFailed listener; null, no event, when there is no Payment; no-op, no event, unless the Payment is FAILED and input.attemptCount == Payment.attemptCount (redelivery); never increments attemptCount; retried below 3 attempts (emit PaymentRetried), retry-exhausted at 3 (RETRY_EXHAUSTED, emit PaymentRetryExhausted)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:124-136, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:146-148, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:200-215
       test data: data.sql ORD-008, ORD-009, ORD-011
       tests: PaymentsProcessingServiceTest
@@ -227,10 +229,11 @@ path: OrderConfirmed > scheduleFulfillment[FulfillmentFailed] > FulfillmentFaile
       > releaseStock > StockReleased > cancelOrder > OrderCancelled > cancelFulfillment, sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [/] T-32 bounded AFK scheduleFulfillment failed branch: Fulfillment FAILED with failureReason carrier_unavailable, emit FulfillmentFailed
+- [x] T-32 bounded AFK scheduleFulfillment failed branch: Fulfillment FAILED with failureReason carrier_unavailable, emit FulfillmentFailed
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:178-188, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:131-138
       test data: data.sql ORD-005 (postal 00000)
       tests: FulfillmentShippingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-11
 - [ ] T-33 bounded AFK voidPayment voided branch: load by orderId; from AUTHORIZED or CAPTURE_FAILED to VOIDED through the provider port, emit PaymentVoided; null when no Payment, no-op, no event, in any other state (AUTHORIZATION_REQUESTED, FAILED, VOIDED...)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:236-252, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:160-164, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:236-244
@@ -242,7 +245,7 @@ review: [ ]
       test data: data.sql ORD-016
       tests: InventoryServiceTest
       blocked by: T-22
-- [ ] T-35 bounded AFK cancelFulfillment: load by orderId; SCHEDULED or READY_TO_SHIP to CANCELLED with cancellationReason = OrderCancelled.reason, emit FulfillmentCancelled; null when no Fulfillment, no-op, no event, when FAILED or CANCELLED
+- [/] T-35 bounded AFK cancelFulfillment: load by orderId; SCHEDULED or READY_TO_SHIP to CANCELLED with cancellationReason = OrderCancelled.reason, emit FulfillmentCancelled; null when no Fulfillment, no-op, no event, when FAILED or CANCELLED
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:311-320, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:116-119, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:151-157
       test data: data.sql ORD-013 (SCHEDULED), ORD-024 (redelivery), ORD-019 (FAILED), ORD-014 (none)
       tests: FulfillmentShippingServiceTest
