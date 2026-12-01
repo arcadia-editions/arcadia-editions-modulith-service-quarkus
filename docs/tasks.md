@@ -383,7 +383,7 @@ review: [x] PASS (claude-opus fresh, reports/review-S9.md; SHOULD FIX -> T-65)
 ## S10 notificationFailed
 path: OrderCancelled > sendOrderCancelledNotification[failed] > NotificationDeliveryFailed > end notificationFailed
       (and the failed outcome of sendOrderConfirmation and sendStockUnavailableNotification)
-review: [ ]
+review: [x] PASS (claude-opus, reports/review-S10.md)
 
 - [x] T-48 bounded AFK Notification delivery failure for the three send commands: the sender fails (recipient @fail.invalid): Notification FAILED with failureReason, emit NotificationDeliveryFailed with the type
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:207-234, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:328-345, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:135-145
@@ -407,7 +407,7 @@ review: [ ]
       tests: OrdersCheckoutApiIntegrationTest
       done: claude-sonnet sonnet
       blocked by: T-04
-- [ ] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems; PaymentsProcessingServiceImpl voidPayment formatting (payment =paymentRepository)
+- [ ] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems; PaymentsProcessingServiceImpl voidPayment formatting (payment =paymentRepository); PlaceOrderFlowTest javadoc names notificationFailed too, the notificationFailed test asserts reason mailbox_unavailable, and NotificationDeliveryFailed is recorded in a list so the test proves exactly one (review-S10)
       tests: OrdersCheckoutApiIntegrationTest, OrdersCheckoutServiceTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S2.md (standards)
 - [x] T-59 mechanical AFK cancelOrderConfirmedMovesToCancelledTest uses a CONFIRMED fixture (ORD-017 or ORD-004), so the CONFIRMED -> CANCELLED transition is proved (ORD-003 is CREATED)
@@ -449,7 +449,8 @@ review: [ ]
       blocked by: T-65
       done: claude-sonnet sonnet
       done: claude-sonnet sonnet
-- [/] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
+- [x] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-114, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-158
       tests: ModuleBoundariesTest
       blocked by: T-47
+      done: grok grok-4.7
