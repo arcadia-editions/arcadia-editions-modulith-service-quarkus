@@ -212,8 +212,61 @@ public class FulfillmentShippingServiceTest {
         org.junit.jupiter.api.Assertions.assertNull(fulfillment.getPaymentCapturedAt());
     }
 
+    Long idOf(String orderId) {
+        return fulfillmentsOf(orderId).get(0).getId();
+    }
+
     @Test
-    void markReadyToShipTest() { // TODO: implement this test
+    void markReadyToShipTest() {
+        // ORD-001: SCHEDULED, paymentCapturedAt set
+        var fulfillment = fulfillmentShippingService.markReadyToShip(idOf("ORD-001"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.READY_TO_SHIP, fulfillment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(NOW, fulfillment.getReadyAt());
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.fulfillment.shipping.domain.events.FulfillmentReadyToShip) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("FUL-001", event.getFulfillmentId());
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-001", event.getOrderId());
+    }
+
+    @Test
+    void markReadyToShipRefusedUntilPaymentCapturedTest() {
+        // ORD-006 and ORD-023: SCHEDULED, paymentCapturedAt null
+        for (var orderId : java.util.List.of("ORD-006", "ORD-023")) {
+            var ex = org.junit.jupiter.api.Assertions.assertThrows(
+                    PaymentNotCapturedException.class, () -> fulfillmentShippingService.markReadyToShip(idOf(orderId)));
+            org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("payment not captured yet"));
+            var stored = fulfillmentsOf(orderId).get(0);
+            org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.SCHEDULED, stored.getStatus());
+            org.junit.jupiter.api.Assertions.assertNull(stored.getReadyAt());
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(
+                context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void markReadyToShipAfterCaptureTest() {
+        // ORD-023: refused, then PaymentCaptured recorded, then accepted
+        var id = idOf("ORD-023");
+        org.junit.jupiter.api.Assertions.assertThrows(
+                PaymentNotCapturedException.class, () -> fulfillmentShippingService.markReadyToShip(id));
+        fulfillmentShippingService.recordPaymentCaptured(capturedInput("ORD-023", NOW));
+
+        var fulfillment = fulfillmentShippingService.markReadyToShip(id);
+
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.READY_TO_SHIP, fulfillment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                1, context.eventPublisher().getEvents().size());
+    }
+
+    @Test
+    void markReadyToShipNotScheduledTest() {
+        // ORD-007: FAILED
+        var id = idOf("ORD-007");
+        org.junit.jupiter.api.Assertions.assertThrows(
+                FulfillmentTransitions.InvalidStateTransitionException.class,
+                () -> fulfillmentShippingService.markReadyToShip(id));
     }
 
     @Test
