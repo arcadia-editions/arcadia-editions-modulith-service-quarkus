@@ -92,7 +92,7 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-08
-- [ ] T-13 bounded AFK recordPaymentCaptured: on PaymentCaptured set Fulfillment.paymentCapturedAt (SCHEDULED, no state change, no event); null when no Fulfillment exists, no-op when already set
+- [/] T-13 bounded AFK recordPaymentCaptured: on PaymentCaptured set Fulfillment.paymentCapturedAt (SCHEDULED, no state change, no event); null when no Fulfillment exists, no-op when already set
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:215-221, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:105-110
       test data: data.sql ORD-023, ORD-001
       tests: FulfillmentShippingServiceTest
@@ -118,10 +118,11 @@ path: StartOrderCheckout > startOrderCheckout > reserveStock[StockUnavailableRes
       > sendStockUnavailableNotification[sent] > end stockGone
 review: [ ]
 
-- [/] T-17 bounded AFK reserveStock unavailable branch: no reservation and no counter change when any line is short, StockUnavailableResult with requested and available per sku
+- [x] T-17 bounded AFK reserveStock unavailable branch: no reservation and no counter change when any line is short, StockUnavailableResult with requested and available per sku
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:95-105, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:126-134
       test data: data.sql SKU-003 (avail 2), SKU-004 (avail 0)
       tests: InventoryServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-06
 - [ ] T-18 bounded AFK startOrderCheckout unavailable branch: the Order is not persisted, emit StockUnavailable with a generated orderId as correlation id, answer 409 with the unavailable items
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:72-93, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-100, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:133-143
