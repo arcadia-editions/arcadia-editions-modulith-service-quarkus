@@ -45,6 +45,8 @@ public final class TestFlowProperties {
             }
         };
         FlowProperties.Reservation reservation = () -> Duration.ofMinutes(10);
+        FlowProperties.Timers.ReservationExpired reservationExpired = () -> "off";
+        FlowProperties.Timers timers = () -> reservationExpired;
         return new FlowProperties() {
             public Payments payments() {
                 return payments;
@@ -52,6 +54,10 @@ public final class TestFlowProperties {
 
             public Reservation reservation() {
                 return reservation;
+            }
+
+            public Timers timers() {
+                return timers;
             }
         };
     }

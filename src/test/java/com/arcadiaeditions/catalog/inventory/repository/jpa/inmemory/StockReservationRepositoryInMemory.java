@@ -31,4 +31,15 @@ public class StockReservationRepositoryInMemory extends InMemoryJpaRepository<St
                 .filter(r -> orderId.equals(r.getOrderId()))
                 .toList();
     }
+
+    @Override
+    public java.util.List<StockReservation> findByStatusAndExpiresAtLessThanEqual(
+            ReservationStatus status, java.time.Instant expiresAt) {
+        return entities.values().stream()
+                .filter(r -> r.getStatus() == status)
+                .filter(r -> r.getExpiresAt() != null && !r.getExpiresAt().isAfter(expiresAt))
+                .sorted(java.util.Comparator.comparing(StockReservation::getOrderId)
+                        .thenComparing(StockReservation::getId))
+                .toList();
+    }
 }

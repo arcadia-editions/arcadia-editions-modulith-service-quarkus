@@ -80,4 +80,16 @@ public class StockReservationRepositoryImpl implements StockReservationRepositor
                 .setParameter("orderId", orderId)
                 .getResultList();
     }
+
+    @Override
+    public List<StockReservation> findByStatusAndExpiresAtLessThanEqual(
+            ReservationStatus status, java.time.Instant expiresAt) {
+        return entityManager
+                .createQuery(
+                        "from StockReservation where status = :status and expiresAt <= :expiresAt order by orderId, id",
+                        StockReservation.class)
+                .setParameter("status", status)
+                .setParameter("expiresAt", expiresAt)
+                .getResultList();
+    }
 }
