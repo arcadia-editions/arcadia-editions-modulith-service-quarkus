@@ -156,6 +156,8 @@ public class PaymentsProcessingServiceTest {
                 paymentRepository.findByOrderId("ORD-102").orElseThrow().getStatus());
         org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().stream()
                 .noneMatch(e -> e instanceof com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized));
+
+        assertSingleFailedEvent("ORD-102", "processor_timeout");
     }
 
     @Test
@@ -176,6 +178,32 @@ public class PaymentsProcessingServiceTest {
                 paymentRepository.findByOrderId("ORD-103").orElseThrow().getStatus());
         org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().stream()
                 .noneMatch(e -> e instanceof com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized));
+
+        assertSingleFailedEvent("ORD-103", "processor_error");
+    }
+
+    @Test
+    void authorizePaymentProcessorUnavailableEndsFailedWithEventTest() {
+        var service = context.paymentsProcessingService(
+                processor(request -> PaymentProvider.AuthorizationResult.failed("processor_unavailable")),
+                com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var payment = service.authorizePayment(authorizeInput("ORD-104", "pm_fail_always"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals("processor_unavailable", payment.getFailureReason());
+        assertSingleFailedEvent("ORD-104", "processor_unavailable");
+    }
+
+    private void assertSingleFailedEvent(String orderId, String reason) {
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentFailed) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals(orderId, event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-100", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(1, event.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals(reason, event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getFailedAt());
     }
 
     @Test
