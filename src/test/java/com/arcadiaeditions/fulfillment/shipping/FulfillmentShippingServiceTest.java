@@ -28,8 +28,129 @@ public class FulfillmentShippingServiceTest {
         context.reloadTestData();
     }
 
+    static final Instant NOW = Instant.parse("2026-10-14T10:00:00Z");
+
+    /** OrderConfirmed of ORD-004 (data.sql: CUST-004, SKU-002x1 + SKU-003x1, postal 28004). */
+    static ScheduleFulfillmentInput scheduleInputOrd004() {
+        return new ScheduleFulfillmentInput()
+                .setOrderId("ORD-004")
+                .setCustomerId("CUST-004")
+                .setShippingAddress(new ShippingAddressInput()
+                        .setName("Arcadia Customer")
+                        .setLine1("1 Book Lane")
+                        .setCity("Madrid")
+                        .setPostalCode("28004")
+                        .setCountry("ES"))
+                .setItems(java.util.List.of(
+                        new FulfillmentItemInput().setSku("SKU-002").setQuantity(1),
+                        new FulfillmentItemInput().setSku("SKU-003").setQuantity(1)));
+    }
+
+    java.util.List<Fulfillment> fulfillmentsOf(String orderId) {
+        return fulfillmentRepository.findAll().stream()
+                .filter(f -> orderId.equals(f.getOrderId()))
+                .toList();
+    }
+
     @Test
-    void scheduleFulfillmentTest() { // TODO: implement this test
+    void scheduleFulfillmentTest() {
+        // ORD-004: order confirmed, no Fulfillment yet, non-trigger postal code: scheduled
+        org.junit.jupiter.api.Assertions.assertTrue(fulfillmentsOf("ORD-004").isEmpty());
+
+        var fulfillment = fulfillmentShippingService.scheduleFulfillment(scheduleInputOrd004());
+
+        var saved = fulfillmentsOf("ORD-004");
+        org.junit.jupiter.api.Assertions.assertEquals(1, saved.size());
+        org.junit.jupiter.api.Assertions.assertSame(saved.get(0), fulfillment);
+        org.junit.jupiter.api.Assertions.assertNotNull(fulfillment.getId());
+        org.junit.jupiter.api.Assertions.assertNotNull(fulfillment.getFulfillmentId());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                fulfillment.getFulfillmentId().startsWith("FUL-"), fulfillment.getFulfillmentId());
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.SCHEDULED, fulfillment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(NOW, fulfillment.getScheduledAt());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-004", fulfillment.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "28004", fulfillment.getShippingAddress().getPostalCode());
+        org.junit.jupiter.api.Assertions.assertEquals("ES", fulfillment.getShippingAddress().getCountry());
+        org.junit.jupiter.api.Assertions.assertEquals(2, fulfillment.getItems().size());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "SKU-002", fulfillment.getItems().get(0).getSku());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                1, fulfillment.getItems().get(0).getQuantity());
+        org.junit.jupiter.api.Assertions.assertNull(fulfillment.getFailedAt());
+        org.junit.jupiter.api.Assertions.assertNull(fulfillment.getFailureReason());
+        org.junit.jupiter.api.Assertions.assertNull(fulfillment.getPaymentCapturedAt());
+        org.junit.jupiter.api.Assertions.assertNull(fulfillment.getReadyAt());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.fulfillment.shipping.domain.events.FulfillmentScheduled) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals(fulfillment.getFulfillmentId(), event.getFulfillmentId());
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-004", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-004", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(NOW, event.getScheduledAt());
+    }
+
+    @Test
+    void scheduleFulfillmentRedeliveryIsNoOpTest() {
+        // ORD-001 (data/jpa/Fulfillment/1.json): FUL-001 exists, SCHEDULED, paymentCapturedAt set
+        var before = fulfillmentsOf("ORD-001");
+        org.junit.jupiter.api.Assertions.assertEquals(1, before.size());
+        var existing = before.get(0);
+        var count = fulfillmentRepository.findAll().size();
+
+        var input = new ScheduleFulfillmentInput()
+                .setOrderId("ORD-001")
+                .setCustomerId("CUST-001")
+                .setShippingAddress(new ShippingAddressInput()
+                        .setName("Arcadia Customer")
+                        .setLine1("1 Book Lane")
+                        .setCity("Madrid")
+                        .setPostalCode("28001")
+                        .setCountry("ES"))
+                .setItems(java.util.List.of(new FulfillmentItemInput().setSku("SKU-001").setQuantity(1)));
+        var fulfillment = fulfillmentShippingService.scheduleFulfillment(input);
+
+        org.junit.jupiter.api.Assertions.assertSame(existing, fulfillment);
+        org.junit.jupiter.api.Assertions.assertEquals("FUL-001", fulfillment.getFulfillmentId());
+        org.junit.jupiter.api.Assertions.assertEquals(FulfillmentStatus.SCHEDULED, fulfillment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                Instant.parse("2026-09-26T13:06:00Z"), fulfillment.getScheduledAt());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                Instant.parse("2026-09-26T13:06:35Z"), fulfillment.getPaymentCapturedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(count, fulfillmentRepository.findAll().size());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void scheduleFulfillmentSecondDeliveryIsNoOpTest() {
+        // OrderConfirmed of ORD-004 delivered twice: one Fulfillment, one FulfillmentScheduled
+        var first = fulfillmentShippingService.scheduleFulfillment(scheduleInputOrd004());
+        context.eventPublisher().getEvents().clear();
+
+        var second = fulfillmentShippingService.scheduleFulfillment(scheduleInputOrd004());
+
+        org.junit.jupiter.api.Assertions.assertSame(first, second);
+        org.junit.jupiter.api.Assertions.assertEquals(1, fulfillmentsOf("ORD-004").size());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void standInFulfillmentDecisionTest() {
+        // data.sql assumption: shipping postal code 00000 fails carrier_unavailable; any other value is scheduled
+        var decision = context.fulfillmentDecision();
+        var items = java.util.List.of(new FulfillmentDecision.Item("SKU-002", 1));
+
+        var failed = decision.decide(new FulfillmentDecision.DecisionRequest("ORD-005", "00000", "ES", items));
+        org.junit.jupiter.api.Assertions.assertFalse(failed.scheduled());
+        org.junit.jupiter.api.Assertions.assertEquals("carrier_unavailable", failed.reason());
+
+        var scheduled =
+                decision.decide(new FulfillmentDecision.DecisionRequest("ORD-004", "28004", "ES", items));
+        org.junit.jupiter.api.Assertions.assertTrue(scheduled.scheduled());
+        org.junit.jupiter.api.Assertions.assertNull(scheduled.reason());
     }
 
     @Test
