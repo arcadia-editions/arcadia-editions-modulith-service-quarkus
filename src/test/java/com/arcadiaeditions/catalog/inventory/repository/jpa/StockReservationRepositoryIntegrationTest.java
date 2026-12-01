@@ -71,6 +71,7 @@ public class StockReservationRepositoryIntegrationTest extends BaseRepositoryInt
     @Test
     void updateTest() {
         var id = 1L;
+        var now = Instant.parse("2026-10-14T10:00:00Z");
         var stockReservation = stockReservationRepository.findById(id);
         if (stockReservation == null) {
             throw new java.util.NoSuchElementException("StockReservation not found with id: " + id);
@@ -80,22 +81,28 @@ public class StockReservationRepositoryIntegrationTest extends BaseRepositoryInt
         stockReservation.setSku("");
         stockReservation.setQuantity(0);
         stockReservation.setStatus(ReservationStatus.values()[0]);
-        stockReservation.setReservedAt(Instant.now());
-        stockReservation.setExpiresAt(Instant.now());
-        stockReservation.setConfirmedAt(Instant.now());
-        stockReservation.setReleasedAt(Instant.now());
+        stockReservation.setReservedAt(now);
+        stockReservation.setExpiresAt(now);
+        stockReservation.setConfirmedAt(now);
+        stockReservation.setReleasedAt(now);
         stockReservation.setReleaseReason(StockReleaseReason.values()[0]);
 
-        var updated = stockReservationRepository.save(stockReservation);
+        stockReservationRepository.save(stockReservation);
+        entityManager.flush();
+        entityManager.clear();
+        var updated = stockReservationRepository.findById(id);
+        if (updated == null) {
+            throw new java.util.NoSuchElementException("StockReservation not found with id: " + id);
+        }
         Assertions.assertEquals("", updated.getReservationId());
         Assertions.assertEquals("", updated.getOrderId());
         Assertions.assertEquals("", updated.getSku());
         Assertions.assertEquals(0, updated.getQuantity());
         Assertions.assertEquals(ReservationStatus.values()[0], updated.getStatus());
-        Assertions.assertEquals(Instant.now(), updated.getReservedAt());
-        Assertions.assertEquals(Instant.now(), updated.getExpiresAt());
-        Assertions.assertEquals(Instant.now(), updated.getConfirmedAt());
-        Assertions.assertEquals(Instant.now(), updated.getReleasedAt());
+        Assertions.assertEquals(now, updated.getReservedAt());
+        Assertions.assertEquals(now, updated.getExpiresAt());
+        Assertions.assertEquals(now, updated.getConfirmedAt());
+        Assertions.assertEquals(now, updated.getReleasedAt());
         Assertions.assertEquals(StockReleaseReason.values()[0], updated.getReleaseReason());
     }
 

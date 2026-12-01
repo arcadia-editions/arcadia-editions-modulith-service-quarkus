@@ -25,8 +25,9 @@ branch: afk/place-order-flow
 ## S0 Baseline
 review: [ ]
 
-- [ ] T-01 mechanical AFK ArchitectureTest checks what this modulith is: the hexagonal and onion rules apply to the hexagonal module (com.arcadiaeditions.orders.checkout..), the "core does not depend on messaging or HTTP" rule to its core package; all three pass
+- [x] T-01 mechanical AFK ArchitectureTest checks what this modulith is: the hexagonal and onion rules apply to the hexagonal module (com.arcadiaeditions.orders.checkout..), the "core does not depend on messaging or HTTP" rule to its core package; all three pass
       tests: ArchitectureTest, JMoleculesArchitectureTest
+      done: grok grok-4.7
 - [x] T-02 mechanical AFK Repository updateTest asserts what was persisted (flush, clear, findById) with a fixed instant instead of Instant.now() (Notification, Order, Payment fail today on nanosecond rounding)
       test data: data.sql ORD-001
       tests: NotificationRepositoryIntegrationTest, OrderRepositoryIntegrationTest, PaymentRepositoryIntegrationTest
@@ -36,16 +37,17 @@ review: [ ]
       test data: data.sql header (fixed now)
       tests: OrdersCheckoutServiceTest, PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
-- [ ] T-04 mechanical AFK Problem details: JAX-RS ExceptionMappers, NoSuchElementException 404, invalid state transition 409; OrdersCheckoutApiControllerTest builds its mapper with its BaseMapper (NPE on baseMapper today)
+- [/] T-04 mechanical AFK Problem details: JAX-RS ExceptionMappers, NoSuchElementException 404, invalid state transition 409; OrdersCheckoutApiControllerTest builds its mapper with its BaseMapper (NPE on baseMapper today)
       tests: OrdersCheckoutApiControllerTest
 - [x] T-05 advanced AFK Listeners run like Spring Modulith @ApplicationModuleListener: each cross-context listener runs after the publisher's commit, off the publishing thread (ManagedExecutor), in its own transaction, and logs a failure; POST start-checkout answers after its own commit, not after the whole flow. Keep the generated listener classes and mappers; one shared helper in common
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:67-68
       tests: AsyncListenersTest, OrdersCheckoutApiIntegrationTest
       done: claude-opus opus
       blocked by: T-03
-- [ ] T-52 mechanical AFK Repository updateTest for the remaining classes, as T-02: fixed instant, flush, clear, findById (StockReservation fails today on nanosecond rounding; Fulfillment and Product use Instant.now() too)
+- [x] T-52 mechanical AFK Repository updateTest for the remaining classes, as T-02: fixed instant, flush, clear, findById (StockReservation fails today on nanosecond rounding; Fulfillment and Product use Instant.now() too)
       test data: data.sql
       tests: StockReservationRepositoryIntegrationTest, FulfillmentRepositoryIntegrationTest, ProductRepositoryIntegrationTest
+      done: grok grok-4.7
 - [ ] T-53 mechanical HITL In-memory repository twins number new rows after the highest fixture id (today InMemoryJpaRepository.newId starts at 1, so the first entity a *ServiceTest saves overwrites fixture row 1, e.g. NOT-001); protected files: needs the person's OK; then restore the row-count assertion T-15 dropped from sendOrderConfirmationTest
       test data: data/jpa/*/1.json
       tests: InventoryServiceTest, PaymentsProcessingServiceTest, OrdersCheckoutServiceTest, FulfillmentShippingServiceTest, NotificationsConsumerServiceTest
@@ -170,10 +172,11 @@ review: [ ]
       test data: data.sql ORD-018, ORD-014 (already CANCELLED)
       tests: OrdersCheckoutServiceTest
       blocked by: T-10
-- [/] T-24 bounded AFK sendOrderCancelledNotification sent branch: type ORDER_CANCELLED with the reason (for PAYMENT_VOID_FAILED the message says the hold may still show), idempotent by orderId and type, emit OrderCancelledNotificationSent
+- [x] T-24 bounded AFK sendOrderCancelledNotification sent branch: type ORDER_CANCELLED with the reason (for PAYMENT_VOID_FAILED the message says the hold may still show), idempotent by orderId and type, emit OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:322-334, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:96-98, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:123-133
       test data: data.sql ORD-014 (redelivery), ORD-018
       tests: NotificationsConsumerServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-15
 - [ ] T-25 bounded AFK Flow test orderCancelled by decline (pm_decline): stock back to available, Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:340-345
@@ -192,12 +195,13 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-08
-- [/] T-27 bounded AFK retryPayment: add the missing PaymentFailed listener; null, no event, when there is no Payment; no-op, no event, unless the Payment is FAILED and input.attemptCount == Payment.attemptCount (redelivery); never increments attemptCount; retried below 3 attempts (emit PaymentRetried), retry-exhausted at 3 (RETRY_EXHAUSTED, emit PaymentRetryExhausted)
+- [x] T-27 bounded AFK retryPayment: add the missing PaymentFailed listener; null, no event, when there is no Payment; no-op, no event, unless the Payment is FAILED and input.attemptCount == Payment.attemptCount (redelivery); never increments attemptCount; retried below 3 attempts (emit PaymentRetried), retry-exhausted at 3 (RETRY_EXHAUSTED, emit PaymentRetryExhausted)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:124-136, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:146-148, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:200-215
       test data: data.sql ORD-008, ORD-009, ORD-011
       tests: PaymentsProcessingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-05, T-26
-- [ ] T-28 advanced AFK reauthorizePayment: add the missing PaymentRetried listener, which waits the backoff (5 s before attempt 2, 15 s before attempt 3) without holding a request or listener thread; FAILED to AUTHORIZATION_REQUESTED with attemptCount + 1 committed before the provider call (reload the Payment, never merge a stale copy); then the three outcomes of authorizePayment; null when no Payment, no-op on a stale input
+- [/] T-28 advanced AFK reauthorizePayment: add the missing PaymentRetried listener, which waits the backoff (5 s before attempt 2, 15 s before attempt 3) without holding a request or listener thread; FAILED to AUTHORIZATION_REQUESTED with attemptCount + 1 committed before the provider call (reload the Payment, never merge a stale copy); then the three outcomes of authorizePayment; null when no Payment, no-op on a stale input
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:59-65, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:138-146, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:135-138
       test data: data.sql ORD-008 (a1), ORD-009 (a3: at limit, no-op)
       tests: PaymentsProcessingServiceTest
@@ -245,10 +249,11 @@ review: [ ]
       test data: data.sql ORD-016
       tests: InventoryServiceTest
       blocked by: T-22
-- [/] T-35 bounded AFK cancelFulfillment: load by orderId; SCHEDULED or READY_TO_SHIP to CANCELLED with cancellationReason = OrderCancelled.reason, emit FulfillmentCancelled; null when no Fulfillment, no-op, no event, when FAILED or CANCELLED
+- [x] T-35 bounded AFK cancelFulfillment: load by orderId; SCHEDULED or READY_TO_SHIP to CANCELLED with cancellationReason = OrderCancelled.reason, emit FulfillmentCancelled; null when no Fulfillment, no-op, no event, when FAILED or CANCELLED
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:311-320, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:116-119, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:151-157
       test data: data.sql ORD-013 (SCHEDULED), ORD-024 (redelivery), ORD-019 (FAILED), ORD-014 (none)
       tests: FulfillmentShippingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-11
 - [ ] T-36 bounded AFK Flow test orderCancelled by fulfillment failure (postal 00000): Fulfillment FAILED, Payment VOIDED, stock back, Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:178-188, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:236-266
@@ -314,7 +319,7 @@ review: [ ]
       test data: data.sql ORD-027, ORD-028
       tests: InventoryServiceTest, ReservationExpiredSchedulerTest
       blocked by: T-43
-- [ ] T-45 bounded AFK confirmStockReservation NOT_HELD branch: when any line of the order is no longer RESERVED, nothing changes and StockReservationNotHeldResult is returned, no event
+- [/] T-45 bounded AFK confirmStockReservation NOT_HELD branch: when any line of the order is no longer RESERVED, nothing changes and StockReservationNotHeldResult is returned, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:166-176, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:96-98
       test data: data.sql ORD-022
       tests: InventoryServiceTest

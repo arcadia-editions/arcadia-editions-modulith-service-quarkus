@@ -196,19 +196,41 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
 
         log.debug("Request retryPayment: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the Payment this transition applies to, e.g. by a correlation key in the input
-        Payment foundPayment = java.util.List.<Payment>of().stream().findFirst().orElse(null);
-        if (foundPayment == null) {
+        var found = paymentRepository.findByOrderId(input.getOrderId());
+        if (found.isEmpty()) {
+            // P-12 A: no Payment for the order; nothing to retry, no event
+            log.debug("retryPayment: no payment for order {}", input.getOrderId());
             return null;
         }
-        PaymentTransitions.ensureCanRetryPayment(foundPayment);
-        paymentsProcessingServiceMapper.update(foundPayment, input);
-        // TODO CUSTOM_REQUIRED: call foundPayment.setStatus(...) with one of FAILED, RETRY_EXHAUSTED
-        var saved = paymentRepository.save(foundPayment);
-        // emit events
-        eventPublisher.onPaymentRetried(eventsMapper.asPaymentRetried(saved));
-        eventPublisher.onPaymentRetryExhausted(eventsMapper.asPaymentRetryExhausted(saved));
-        return saved;
+        var payment = found.get();
+        if (payment.getStatus() != PaymentStatus.FAILED
+                || !Objects.equals(input.getAttemptCount(), payment.getAttemptCount())) {
+            // redelivery or stale PaymentFailed: the payment moved on or failed another attempt; no event
+            log.debug(
+                    "retryPayment no-op, payment {} at attempt {}, input attempt {}: {}",
+                    payment.getStatus(),
+                    payment.getAttemptCount(),
+                    input.getAttemptCount(),
+                    input.getOrderId());
+            return payment;
+        }
+        PaymentTransitions.ensureCanRetryPayment(payment);
+
+        if (payment.getAttemptCount() >= flowProperties.payments().maxAttempts()) {
+            // retry-exhausted: attempt limit reached, the order moves to cancellation
+            payment.setStatus(PaymentStatus.RETRY_EXHAUSTED);
+            payment = paymentRepository.save(payment);
+            eventPublisher.onPaymentRetryExhausted(eventsMapper
+                    .asPaymentRetryExhausted(payment)
+                    .setReason(payment.getFailureReason())
+                    .setExhaustedAt(Instant.now(clock)));
+            return payment;
+        }
+        // retried: stays FAILED; attemptCount is incremented by reauthorizePayment, not here
+        payment = paymentRepository.save(payment);
+        eventPublisher.onPaymentRetried(
+                eventsMapper.asPaymentRetried(payment).setRetriedAt(Instant.now(clock)));
+        return payment;
     }
 
     @Override

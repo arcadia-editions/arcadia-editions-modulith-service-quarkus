@@ -141,15 +141,21 @@ public class FulfillmentShippingServiceImpl implements FulfillmentShippingServic
 
         log.debug("Request cancelFulfillment: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the Fulfillment this transition applies to, e.g. by a correlation key in the input
-        Fulfillment foundFulfillment =
-                java.util.List.<Fulfillment>of().stream().findFirst().orElse(null);
-        if (foundFulfillment == null) {
+        var found = fulfillmentRepository.findByOrderId(input.getOrderId());
+        if (found.isEmpty()) {
+            log.debug("cancelFulfillment: no fulfillment for order {}", input.getOrderId());
             return null;
         }
+        var foundFulfillment = found.get();
+        // no-op, no event, when FAILED or CANCELLED (redelivery)
+        if (foundFulfillment.getStatus() != FulfillmentStatus.SCHEDULED
+                && foundFulfillment.getStatus() != FulfillmentStatus.READY_TO_SHIP) {
+            return foundFulfillment;
+        }
         FulfillmentTransitions.ensureCanCancelFulfillment(foundFulfillment);
-        fulfillmentShippingServiceMapper.update(foundFulfillment, input);
         foundFulfillment.setStatus(FulfillmentStatus.CANCELLED);
+        foundFulfillment.setCancellationReason(input.getReason());
+        foundFulfillment.setCancelledAt(Instant.now(clock));
         var saved = fulfillmentRepository.save(foundFulfillment);
         // emit events
         eventPublisher.onFulfillmentCancelled(eventsMapper.asFulfillmentCancelled(saved));
