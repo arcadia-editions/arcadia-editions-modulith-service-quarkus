@@ -65,10 +65,11 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-03
-- [/] T-07 bounded AFK startOrderCheckout reserved branch: call InventoryService.reserveStock, create the Order CREATED with an ORD id and totalAmount = Σ quantity × unitPrice, emit OrderCreated only (amount = totalAmount); 201 with the order
+- [x] T-07 bounded AFK startOrderCheckout reserved branch: call InventoryService.reserveStock, create the Order CREATED with an ORD id and totalAmount = Σ quantity × unitPrice, emit OrderCreated only (amount = totalAmount); 201 with the order
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:78-93, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-100, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:121-131
       test data: data.sql SKU-001 (avail 9)
       tests: OrdersCheckoutServiceTest, OrdersCheckoutApiControllerTest, OrdersCheckoutApiIntegrationTest
+      done: claude-sonnet sonnet
       blocked by: T-04, T-06
 - [x] T-08 advanced AFK authorizePayment authorized branch: get-or-create the Payment by orderId; commit AUTHORIZATION_REQUESTED (attemptCount 1) in its own transaction before calling the provider, so a call in flight counts as started; PaymentProvider port with a stand-in adapter implementing every trigger of the data.sql assumptions (pm_decline, pm_fail_once, pm_fail_always, pm_capture_fail, pm_void_fail; provider references STANDIN-<orderId>); a call longer than 30 s ends FAILED processor_timeout, a call that throws ends FAILED processor_error (never left AUTHORIZATION_REQUESTED); emit PaymentAuthorized
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:107-122, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:117-128
@@ -82,7 +83,7 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-06
-- [ ] T-10 bounded AFK confirmOrder confirmed branch: load the Order by orderId, call confirmStockReservation, CREATED to CONFIRMED with confirmedAt, emit OrderConfirmed with items and shipping address; redelivery on an Order already CONFIRMED returns it, no event
+- [/] T-10 bounded AFK confirmOrder confirmed branch: load the Order by orderId, call confirmStockReservation, CREATED to CONFIRMED with confirmedAt, emit OrderConfirmed with items and shipping address; redelivery on an Order already CONFIRMED returns it, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:148-164, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:106-109, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:145-164
       test data: data.sql ORD-003, ORD-004
       tests: OrdersCheckoutServiceTest
@@ -269,10 +270,11 @@ path: FulfillmentScheduled > capturePayment[PaymentCaptureFailed] > PaymentCaptu
       > releaseStock > StockReleased > cancelOrder > OrderCancelled > cancelFulfillment > FulfillmentCancelled, sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [/] T-37 bounded AFK capturePayment failure branch: CAPTURE_FAILED with failureReason capture_rejected, emit PaymentCaptureFailed; add the missing PaymentCaptureFailed -> voidPayment listener; redelivery on CAPTURE_FAILED or VOIDED is a no-op (no provider call, no event)
+- [x] T-37 bounded AFK capturePayment failure branch: CAPTURE_FAILED with failureReason capture_rejected, emit PaymentCaptureFailed; add the missing PaymentCaptureFailed -> voidPayment listener; redelivery on CAPTURE_FAILED or VOIDED is a no-op (no provider call, no event)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:190-200, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:151-164, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:228-234
       test data: data.sql ORD-006 (pm_capture_fail), ORD-012, ORD-013
       tests: PaymentsProcessingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-05, T-33
 - [ ] T-38 bounded AFK Flow test orderCancelled by capture failure (pm_capture_fail): Payment VOIDED, Fulfillment CANCELLED (FulfillmentCancelled), Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:190-200, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:311-320
@@ -285,7 +287,7 @@ path: FulfillmentFailed > voidPayment[void-failed] > PaymentVoidFailed > release
       > sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [ ] T-39 bounded AFK voidPayment void-failed branch: the provider refuses (stand-in pm_void_fail): VOID_FAILED with voidFailedAt, failureReason keeps the void reason, emit PaymentVoidFailed; redelivery on VOID_FAILED is a no-op
+- [/] T-39 bounded AFK voidPayment void-failed branch: the provider refuses (stand-in pm_void_fail): VOID_FAILED with voidFailedAt, failureReason keeps the void reason, emit PaymentVoidFailed; redelivery on VOID_FAILED is a no-op
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:241-252, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:160-164, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:246-252
       test data: data.sql ORD-025, ORD-026
       tests: PaymentsProcessingServiceTest
