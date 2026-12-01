@@ -141,7 +141,7 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
                 payment.setFailedAt(Instant.now(clock));
                 payment.setFailureReason(result.reason());
                 payment = paymentRepository.save(payment);
-                // TODO T-26: emit PaymentFailed
+                eventPublisher.onPaymentFailed(eventsMapper.asPaymentFailed(payment));
             }
         }
         return payment;

@@ -25,5 +25,6 @@ public interface EventsMapper {
 
     com.arcadiaeditions.payments.processing.domain.event.PaymentVoidFailed asPaymentVoidFailed(Payment payment);
 
+    @Mapping(target = "reason", source = "failureReason")
     com.arcadiaeditions.payments.processing.domain.event.PaymentFailed asPaymentFailed(Payment payment);
 }
