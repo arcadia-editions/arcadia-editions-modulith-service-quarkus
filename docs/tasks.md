@@ -288,10 +288,11 @@ review: [ ]
       tests: FulfillmentShippingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-11
-- [/] T-36 bounded AFK Flow test orderCancelled by fulfillment failure (postal 00000): Fulfillment FAILED, Payment VOIDED, stock back, Order CANCELLED, OrderCancelledNotificationSent
+- [x] T-36 bounded AFK Flow test orderCancelled by fulfillment failure (postal 00000): Fulfillment FAILED, Payment VOIDED, stock back, Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:178-188, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:236-266
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
+      done: claude-sonnet sonnet
       blocked by: T-25, T-32, T-33, T-34, T-35
 
 ## S7 orderCancelled by capture failed
