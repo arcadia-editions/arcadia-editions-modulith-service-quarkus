@@ -6,6 +6,7 @@ import com.arcadiaeditions.orders.checkout.core.application.mappers.*;
 import com.arcadiaeditions.orders.checkout.core.domain.*;
 import com.arcadiaeditions.orders.checkout.core.inbound.*;
 import com.arcadiaeditions.orders.checkout.infrastructure.events.*;
+import java.time.Clock;
 import java.util.List;
 import org.mapstruct.factory.Mappers;
 
@@ -13,6 +14,12 @@ import org.mapstruct.factory.Mappers;
  * In-memory services. Constructed the same way the CDI beans are, without a container.
  */
 public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
+
+    private final Clock clock = com.arcadiaeditions.common.TestClock.fixed();
+
+    public Clock clock() {
+        return clock;
+    }
 
     private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
     protected final OrdersCheckoutService ordersCheckoutService = new OrdersCheckoutServiceImpl(

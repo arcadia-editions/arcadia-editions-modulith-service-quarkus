@@ -53,4 +53,17 @@ public class PaymentsProcessingServiceTest {
     @Test
     void getPaymentStatusTest() { // TODO: implement this test
     }
+
+    @Test
+    void sharedConfigClockIsFixedTest() {
+        org.junit.jupiter.api.Assertions.assertEquals(
+                Instant.parse("2026-10-14T10:00:00Z"), context.clock().instant());
+    }
+
+    @Test
+    void businessIdHasPrefixAndUuidTest() {
+        var id = com.arcadiaeditions.common.BusinessIds.payment();
+        org.junit.jupiter.api.Assertions.assertTrue(id.startsWith("PAY-"));
+        java.util.UUID.fromString(id.substring(4));
+    }
 }

@@ -50,4 +50,17 @@ public class OrdersCheckoutServiceTest {
         var order = ordersCheckoutService.getOrder(id);
         assertNotNull(order);
     }
+
+    @Test
+    void sharedConfigClockIsFixedTest() {
+        org.junit.jupiter.api.Assertions.assertEquals(
+                Instant.parse("2026-10-14T10:00:00Z"), context.clock().instant());
+    }
+
+    @Test
+    void businessIdHasPrefixAndUuidTest() {
+        var id = com.arcadiaeditions.common.BusinessIds.order();
+        org.junit.jupiter.api.Assertions.assertTrue(id.startsWith("ORD-"));
+        java.util.UUID.fromString(id.substring(4));
+    }
 }
