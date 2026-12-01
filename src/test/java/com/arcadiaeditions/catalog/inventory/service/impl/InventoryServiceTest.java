@@ -470,4 +470,11 @@ public class InventoryServiceTest {
         org.junit.jupiter.api.Assertions.assertEquals(6, position("SKU-002").getSoldQuantity());
         org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
     }
+
+    @Test
+    void businessIdHasPrefixAndUuidTest() {
+        var id = com.arcadiaeditions.common.BusinessIds.reservation();
+        org.junit.jupiter.api.Assertions.assertTrue(id.startsWith("RES-"));
+        java.util.UUID.fromString(id.substring(4));
+    }
 }

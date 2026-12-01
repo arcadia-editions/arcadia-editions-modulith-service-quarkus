@@ -1,6 +1,5 @@
 package com.arcadiaeditions.common;
 
-import com.arcadiaeditions.common.AsyncListeners;
 import io.quarkus.arc.Arc;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.annotation.PreDestroy;

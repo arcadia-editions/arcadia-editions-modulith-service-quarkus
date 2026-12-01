@@ -9,6 +9,7 @@ public final class BusinessIds {
     public static final String PAYMENT = "PAY-";
     public static final String FULFILLMENT = "FUL-";
     public static final String NOTIFICATION = "NOT-";
+    public static final String RESERVATION = "RES-";
 
     private BusinessIds() {}
 
@@ -26,6 +27,10 @@ public final class BusinessIds {
 
     public static String notification() {
         return next(NOTIFICATION);
+    }
+
+    public static String reservation() {
+        return next(RESERVATION);
     }
 
     private static String next(String prefix) {
