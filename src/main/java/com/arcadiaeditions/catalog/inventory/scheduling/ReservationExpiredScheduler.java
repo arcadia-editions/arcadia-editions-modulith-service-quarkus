@@ -5,6 +5,7 @@ import com.arcadiaeditions.catalog.inventory.domain.StockReservation;
 import com.arcadiaeditions.catalog.inventory.repository.jpa.StockReservationRepository;
 import com.arcadiaeditions.catalog.inventory.service.InventoryService;
 import com.arcadiaeditions.catalog.inventory.service.dtos.ExpireReservationInput;
+import com.arcadiaeditions.common.FlowProperties;
 import com.arcadiaeditions.common.Transactions;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -19,8 +20,9 @@ import org.slf4j.LoggerFactory;
  * polls RESERVED reservations whose expiresAt has passed by the injected Clock and runs expireReservation once per
  * order, each in its own transaction.
  *
- * <p>Interval: {@code arcadia.timers.reservation-expired.every} (FlowProperties.timers(), 30s); {@code off} in the
- * test profile, where tests call {@link #expireDueReservations()} directly.
+ * <p>Interval: {@link FlowProperties#timers()} {@code reservationExpired.every} (30s), the same key the
+ * {@code @Scheduled} trigger binds. {@code off} (test profile) skips the run; tests call
+ * {@link #expireDueReservations()} directly.
  */
 @ApplicationScoped
 @org.jmolecules.architecture.layered.InterfaceLayer
@@ -32,17 +34,20 @@ public class ReservationExpiredScheduler {
     private final InventoryService inventoryService;
     private final Transactions transactions;
     private final Clock clock;
+    private final FlowProperties flowProperties;
 
     @Inject
     public ReservationExpiredScheduler(
             StockReservationRepository stockReservationRepository,
             InventoryService inventoryService,
             Transactions transactions,
-            Clock clock) {
+            Clock clock,
+            FlowProperties flowProperties) {
         this.stockReservationRepository = stockReservationRepository;
         this.inventoryService = inventoryService;
         this.transactions = transactions;
         this.clock = clock;
+        this.flowProperties = flowProperties;
     }
 
     @Scheduled(
@@ -50,6 +55,11 @@ public class ReservationExpiredScheduler {
             every = "${arcadia.timers.reservation-expired.every}",
             concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void onTimer() {
+        // quarkus-scheduler reads the same key; "off" disables the trigger. Read the mapping so an "off"
+        // value is a no-op if the method still runs.
+        if ("off".equals(flowProperties.timers().reservationExpired().every())) {
+            return;
+        }
         expireDueReservations();
     }
 

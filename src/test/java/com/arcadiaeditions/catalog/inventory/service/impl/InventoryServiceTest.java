@@ -324,9 +324,10 @@ public class InventoryServiceTest {
 
     @Test
     void expireReservationBeforeDeadlineTest() {
-        // fixtures: ORD-002 RESERVED lines expiring 10:00:02, after the fixed now 10:00:00; payments answers
-        // NO_PAYMENT here, so only the deadline guard keeps the lines
-        context.ordersWithPayment().remove("ORD-002");
+        // fixtures: ORD-002 RESERVED lines expiring 10:00:02, after the fixed now 10:00:00. Drop its Payment
+        // so getPaymentStatus answers NO_PAYMENT and only the deadline guard keeps the lines.
+        var payment = context.paymentsContext().paymentRepository().findByOrderId("ORD-002").orElseThrow();
+        context.paymentsContext().paymentRepository().delete(payment);
         var result = inventoryService.expireReservation(new ExpireReservationInput().setOrderId("ORD-002"));
 
         org.junit.jupiter.api.Assertions.assertTrue(result.isEmpty());
