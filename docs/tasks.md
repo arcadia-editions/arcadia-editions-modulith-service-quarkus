@@ -48,7 +48,7 @@ path: StartOrderCheckout > startOrderCheckout > reserveStock[StockReservedResult
       > capturePayment[PaymentCaptured] > recordPaymentCaptured, sendOrderConfirmation[sent] > end completed
 review: [ ]
 
-- [ ] T-06 bounded AFK reserveStock reserved branch: every line available, one RESERVED StockReservation per line (orderId, sku, quantity, reservedAt, expiresAt = reservedAt + 10 min from the Clock), InventoryPosition available moves to reserved under a pessimistic write lock (findBySku), StockReservedResult with the lines
+- [/] T-06 bounded AFK reserveStock reserved branch: every line available, one RESERVED StockReservation per line (orderId, sku, quantity, reservedAt, expiresAt = reservedAt + 10 min from the Clock), InventoryPosition available moves to reserved under a pessimistic write lock (findBySku), StockReservedResult with the lines
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:101-105, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:100-134, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:139-140
       test data: data.sql SKU-001, SKU-002, data/jpa/InventoryPosition/1.json
       tests: InventoryServiceTest
@@ -58,7 +58,7 @@ review: [ ]
       test data: data.sql SKU-001 (avail 9)
       tests: OrdersCheckoutServiceTest, OrdersCheckoutApiControllerTest, OrdersCheckoutApiIntegrationTest
       blocked by: T-04, T-06
-- [ ] T-08 advanced AFK authorizePayment authorized branch: get-or-create the Payment by orderId; commit AUTHORIZATION_REQUESTED (attemptCount 1) in its own transaction before calling the provider, so a call in flight counts as started; PaymentProvider port with a stand-in adapter implementing every trigger of the data.sql assumptions (pm_decline, pm_fail_once, pm_fail_always, pm_capture_fail, pm_void_fail; provider references STANDIN-<orderId>); a call longer than 30 s ends FAILED processor_timeout, a call that throws ends FAILED processor_error (never left AUTHORIZATION_REQUESTED); emit PaymentAuthorized
+- [/] T-08 advanced AFK authorizePayment authorized branch: get-or-create the Payment by orderId; commit AUTHORIZATION_REQUESTED (attemptCount 1) in its own transaction before calling the provider, so a call in flight counts as started; PaymentProvider port with a stand-in adapter implementing every trigger of the data.sql assumptions (pm_decline, pm_fail_once, pm_fail_always, pm_capture_fail, pm_void_fail; provider references STANDIN-<orderId>); a call longer than 30 s ends FAILED processor_timeout, a call that throws ends FAILED processor_error (never left AUTHORIZATION_REQUESTED); emit PaymentAuthorized
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:107-122, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:117-128
       test data: data.sql ORD-002, data/jpa/Payment/2.json
       tests: PaymentsProcessingServiceTest
