@@ -689,6 +689,49 @@ public class PaymentsProcessingServiceTest {
     }
 
     @Test
+    void voidPaymentRefusedByProviderTest() {
+        // ORD-007 AUTHORIZED; provider stand-in refuses the void (pm_void_fail)
+        var authorized = paymentRepository.findByOrderId("ORD-007").orElseThrow();
+        paymentRepository.save(authorized.setPaymentMethodId("pm_void_fail"));
+
+        var payment = paymentsProcessingService.voidPayment(voidInput("ORD-007"));
+
+        var now = Instant.parse("2026-10-14T10:00:00Z");
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.VOID_FAILED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(now, payment.getVoidFailedAt());
+        org.junit.jupiter.api.Assertions.assertNull(payment.getVoidedAt());
+        org.junit.jupiter.api.Assertions.assertEquals("FulfillmentFailed", payment.getFailureReason());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                PaymentStatus.VOID_FAILED,
+                paymentRepository.findByOrderId("ORD-007").orElseThrow().getStatus());
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentVoidFailed) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-007", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-007", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(authorized.getProviderReference(), event.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals("FulfillmentFailed", event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(now, event.getFailedAt());
+    }
+
+    @Test
+    void voidPaymentRedeliveryOnVoidFailedIsNoOpTest() {
+        // ORD-025, ORD-026: VOID_FAILED
+        for (var orderId : java.util.List.of("ORD-025", "ORD-026")) {
+            var before = paymentRepository.findByOrderId(orderId).orElseThrow();
+            var voidFailedAt = before.getVoidFailedAt();
+            var reason = before.getFailureReason();
+
+            var payment = paymentsProcessingService.voidPayment(voidInput(orderId));
+
+            org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.VOID_FAILED, payment.getStatus(), orderId);
+            org.junit.jupiter.api.Assertions.assertEquals(voidFailedAt, payment.getVoidFailedAt(), orderId);
+            org.junit.jupiter.api.Assertions.assertEquals(reason, payment.getFailureReason(), orderId);
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
     void getPaymentStatusTest() { // TODO: implement this test
     }
 

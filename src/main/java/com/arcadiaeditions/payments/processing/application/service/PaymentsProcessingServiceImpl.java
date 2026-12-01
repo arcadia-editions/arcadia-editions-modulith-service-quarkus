@@ -339,8 +339,15 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
                 payment.getProviderReference(),
                 input.getReason()));
         if (!result.voided()) {
-            // TODO T-39: VOID_FAILED, emit PaymentVoidFailed
-            throw new UnsupportedOperationException("void refused (T-39): " + result.reason());
+            // ops own VOID_FAILED (the order is cancelled anyway): failureReason keeps the void input reason,
+            // the provider refusal is only logged
+            log.warn("voidPayment: provider refused to void order {}: {}", input.getOrderId(), result.reason());
+            payment.setStatus(PaymentStatus.VOID_FAILED);
+            payment.setVoidFailedAt(Instant.now(clock));
+            payment.setFailureReason(input.getReason());
+            payment = paymentRepository.save(payment);
+            eventPublisher.onPaymentVoidFailed(eventsMapper.asPaymentVoidFailed(payment));
+            return payment;
         }
         payment.setStatus(PaymentStatus.VOIDED);
         payment.setVoidedAt(Instant.now(clock));
