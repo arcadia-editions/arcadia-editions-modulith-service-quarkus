@@ -391,10 +391,11 @@ review: [ ]
       tests: NotificationsConsumerServiceTest
       done: claude-sonnet sonnet
       blocked by: T-19, T-24
-- [/] T-49 bounded AFK Flow test notificationFailed: an order cancelled by decline whose customerEmail is @fail.invalid ends at NotificationDeliveryFailed type ORDER_CANCELLED
+- [x] T-49 bounded AFK Flow test notificationFailed: an order cancelled by decline whose customerEmail is @fail.invalid ends at NotificationDeliveryFailed type ORDER_CANCELLED
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:336-345
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
+      done: claude-sonnet sonnet
       blocked by: T-25, T-48
 
 ## S11 Polish
@@ -442,7 +443,7 @@ review: [ ]
       tests: PlaceOrderFlowTest, InventoryServiceTest, StockReservationRepositoryIntegrationTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S9.md (SHOULD FIX)
       done: claude-opus opus
-- [ ] T-66 mechanical AFK S9 review standards notes: InventoryServiceImpl imports the payments types (no fully qualified names); inventory ServicesInMemoryConfig composes the real payments in-memory context instead of a reflection Proxy with a static set; ReservationExpiredScheduler reads FlowProperties.timers() or the unused Timers mapping is removed; PlaceOrderFlowTest resets dropAuthorization after the test that sets it
+- [/] T-66 mechanical AFK S9 review standards notes: InventoryServiceImpl imports the payments types (no fully qualified names); inventory ServicesInMemoryConfig composes the real payments in-memory context instead of a reflection Proxy with a static set; ReservationExpiredScheduler reads FlowProperties.timers() or the unused Timers mapping is removed; PlaceOrderFlowTest resets dropAuthorization after the test that sets it, and the notificationFailed test (T-49) uses its own customer id (not CUS-FLOW-002)
       tests: InventoryServiceTest, ReservationExpiredSchedulerTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S9.md (NOTES standards)
       blocked by: T-65
