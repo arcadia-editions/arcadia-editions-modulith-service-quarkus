@@ -133,7 +133,7 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
                 payment.setDeclinedAt(Instant.now(clock));
                 payment.setFailureReason(result.reason());
                 payment = paymentRepository.save(payment);
-                // TODO T-21: emit PaymentDeclined
+                eventPublisher.onPaymentDeclined(eventsMapper.asPaymentDeclined(payment));
             }
             case FAILED -> {
                 // never left AUTHORIZATION_REQUESTED: timeout, a call that throws and a processor failure end FAILED

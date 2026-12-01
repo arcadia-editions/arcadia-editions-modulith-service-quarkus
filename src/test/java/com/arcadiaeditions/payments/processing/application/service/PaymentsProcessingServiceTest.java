@@ -179,6 +179,32 @@ public class PaymentsProcessingServiceTest {
     }
 
     @Test
+    void authorizePaymentDeclinedEndsDeclinedWithEventNoRetryTest() {
+        var payment = paymentsProcessingService.authorizePayment(authorizeInput("ORD-101", "pm_decline"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.DECLINED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(1, payment.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), payment.getDeclinedAt());
+        org.junit.jupiter.api.Assertions.assertEquals("card_declined", payment.getFailureReason());
+        org.junit.jupiter.api.Assertions.assertNull(payment.getAuthorizedAt());
+        org.junit.jupiter.api.Assertions.assertNull(payment.getFailedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                PaymentStatus.DECLINED,
+                paymentRepository.findByOrderId("ORD-101").orElseThrow().getStatus());
+
+        // exactly one event, PaymentDeclined; no PaymentFailed (no retry)
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentDeclined) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-101", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-100", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(0, new java.math.BigDecimal("59.90").compareTo(event.getAmount()));
+        org.junit.jupiter.api.Assertions.assertEquals("EUR", event.getCurrency());
+        org.junit.jupiter.api.Assertions.assertEquals("card_declined", event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getDeclinedAt());
+    }
+
+    @Test
     void standInPaymentProviderTriggersTest() {
         var standIn = new StandInPaymentProvider();
         var amount = new java.math.BigDecimal("59.90");
