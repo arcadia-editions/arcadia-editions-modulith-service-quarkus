@@ -298,7 +298,7 @@ review: [x] PASS (claude-opus, reports/review-S6.md)
 ## S7 orderCancelled by capture failed
 path: FulfillmentScheduled > capturePayment[PaymentCaptureFailed] > PaymentCaptureFailed > voidPayment[voided] > PaymentVoided
       > releaseStock > StockReleased > cancelOrder > OrderCancelled > cancelFulfillment > FulfillmentCancelled, sendOrderCancelledNotification[sent] > end orderCancelled
-review: [ ]
+review: [x] PASS (claude-opus, reports/review-S7.md)
 
 - [x] T-37 bounded AFK capturePayment failure branch: CAPTURE_FAILED with failureReason capture_rejected, emit PaymentCaptureFailed; add the missing PaymentCaptureFailed -> voidPayment listener; redelivery on CAPTURE_FAILED or VOIDED is a no-op (no provider call, no event)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:190-200, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:151-164, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:228-234
@@ -421,7 +421,7 @@ review: [ ]
       tests: InventoryServiceTest, NotificationsConsumerServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (NOTES standards)
       done: grok grok-4.7
-- [ ] T-62 bounded AFK S4 review: the retry flow test asserts PaymentProviderProbe.statusDuringAuthorize is AUTHORIZATION_REQUESTED (proves the commit before the provider call on a real transaction); PaymentRetryBackoff logs a scheduled task that throws; the backoff no-block assertion tolerates CI timing (no < 100 ms); PlaceOrderFlowTest javadoc lists every end covered; the retries-exhausted test counts 3 PaymentFailed and 1 PaymentRetryExhausted and checks the ORDER_CANCELLED notification SENT with sentAt (review-S5 notes); the fulfillment-failure test asserts cancelFulfillment stayed a no-op (cancelledAt null, no FulfillmentCancelled) (review-S6 note)
+- [ ] T-62 bounded AFK S4 review: the retry flow test asserts PaymentProviderProbe.statusDuringAuthorize is AUTHORIZATION_REQUESTED (proves the commit before the provider call on a real transaction); PaymentRetryBackoff logs a scheduled task that throws; the backoff no-block assertion tolerates CI timing (no < 100 ms); PlaceOrderFlowTest javadoc lists every end covered; the retries-exhausted test counts 3 PaymentFailed and 1 PaymentRetryExhausted and checks the ORDER_CANCELLED notification SENT with sentAt (review-S5 notes); the fulfillment-failure test asserts cancelFulfillment stayed a no-op (cancelledAt null, no FulfillmentCancelled) (review-S6 note); the capture-failure test awaits FulfillmentCancelled (race: sibling async listeners of OrderCancelled), asserts the ORD-024 end shape (Payment failureReason capture_rejected and voidedAt, Fulfillment cancelledAt and cancellationReason PAYMENT_VOIDED, PaymentCaptureFailed reason) and no PaymentCaptured or OrderConfirmationSent for the order (review-S7 SHOULD FIX and note)
       tests: PlaceOrderFlowTest, PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S4.md (SHOULD FIX T-28, NOTES)
       blocked by: T-31, T-38, T-41
