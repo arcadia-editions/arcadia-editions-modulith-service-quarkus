@@ -12,13 +12,22 @@ public final class TestFlowProperties {
     }
 
     public static FlowProperties withProcessorTimeout(Duration processorTimeout) {
+        return of(processorTimeout, Duration.ofSeconds(5), Duration.ofSeconds(15));
+    }
+
+    /** The defaults, with the retry backoff before attempt 2 and before attempt 3 replaced. */
+    public static FlowProperties withBackoff(Duration firstBackoff, Duration secondBackoff) {
+        return of(Duration.ofSeconds(30), firstBackoff, secondBackoff);
+    }
+
+    private static FlowProperties of(Duration processorTimeout, Duration firstBackoff, Duration secondBackoff) {
         FlowProperties.Payments.Retry retry = new FlowProperties.Payments.Retry() {
             public Duration firstBackoff() {
-                return Duration.ofSeconds(5);
+                return firstBackoff;
             }
 
             public Duration secondBackoff() {
-                return Duration.ofSeconds(15);
+                return secondBackoff;
             }
         };
         FlowProperties.Payments.Processor processor = () -> processorTimeout;
