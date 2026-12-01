@@ -273,7 +273,204 @@ public class PaymentsProcessingServiceTest {
     }
 
     @Test
-    void reauthorizePaymentTest() { // TODO: implement this test
+    void reauthorizePaymentTest() {
+        // ORD-008 (data/jpa/Payment/8.json): FAILED a1, pm_fail_once; PaymentRetried a1: attempt 2 is authorized.
+        // FAILED -> AUTHORIZATION_REQUESTED a2 is saved before the processor call
+        var seenStatus = new java.util.concurrent.atomic.AtomicReference<PaymentStatus>();
+        var seenAttempt = new java.util.concurrent.atomic.AtomicReference<Integer>();
+        var requestAttempt = new java.util.concurrent.atomic.AtomicReference<Integer>();
+        var standIn = new StandInPaymentProvider();
+        var service = context.paymentsProcessingService(
+                processor(request -> {
+                    var stored = paymentRepository.findByOrderId(request.orderId()).orElseThrow();
+                    seenStatus.set(stored.getStatus());
+                    seenAttempt.set(stored.getAttemptCount());
+                    requestAttempt.set(request.attempt());
+                    return standIn.authorize(request);
+                }),
+                com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var payment = service.reauthorizePayment(
+                new ReauthorizePaymentInput().setOrderId("ORD-008").setAttemptCount(1));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.AUTHORIZATION_REQUESTED, seenStatus.get());
+        org.junit.jupiter.api.Assertions.assertEquals(2, seenAttempt.get());
+        org.junit.jupiter.api.Assertions.assertEquals(2, requestAttempt.get());
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.AUTHORIZED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(2, payment.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals("STANDIN-ORD-008", payment.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), payment.getAuthorizedAt());
+        var stored = paymentRepository.findByOrderId("ORD-008").orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.AUTHORIZED, stored.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(2, stored.getAttemptCount());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentAuthorized) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-008", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-008", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals("STANDIN-ORD-008", event.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getAuthorizedAt());
+    }
+
+    @Test
+    void reauthorizePaymentFailsAgainTest() {
+        // ORD-008 FAILED a1; the processor fails attempt 2: FAILED a2, PaymentFailed a2 (retryPayment decides next)
+        var service = context.paymentsProcessingService(
+                processor(request -> PaymentProvider.AuthorizationResult.failed("processor_unavailable")),
+                com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var payment = service.reauthorizePayment(
+                new ReauthorizePaymentInput().setOrderId("ORD-008").setAttemptCount(1));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(2, payment.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals("processor_unavailable", payment.getFailureReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), payment.getFailedAt());
+        org.junit.jupiter.api.Assertions.assertNull(payment.getProviderReference());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentFailed) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-008", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-008", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(2, event.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals("processor_unavailable", event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getFailedAt());
+    }
+
+    @Test
+    void reauthorizePaymentProcessorTimeoutEndsFailedTest() {
+        var service = context.paymentsProcessingService(
+                processor(request -> {
+                    try {
+                        Thread.sleep(5_000);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return PaymentProvider.AuthorizationResult.authorized("STANDIN-" + request.orderId());
+                }),
+                com.arcadiaeditions.common.TestFlowProperties.withProcessorTimeout(Duration.ofMillis(100)));
+
+        var payment = service.reauthorizePayment(
+                new ReauthorizePaymentInput().setOrderId("ORD-008").setAttemptCount(1));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(2, payment.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals("processor_timeout", payment.getFailureReason());
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        org.junit.jupiter.api.Assertions.assertInstanceOf(
+                com.arcadiaeditions.payments.processing.domain.event.PaymentFailed.class, events.get(0));
+    }
+
+    @Test
+    void reauthorizePaymentDeclinedTest() {
+        // ORD-008 FAILED a1; the processor declines attempt 2: DECLINED, PaymentDeclined, no retry
+        var service = context.paymentsProcessingService(
+                processor(request -> PaymentProvider.AuthorizationResult.declined("card_declined")),
+                com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var payment = service.reauthorizePayment(
+                new ReauthorizePaymentInput().setOrderId("ORD-008").setAttemptCount(1));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.DECLINED, payment.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(2, payment.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals("card_declined", payment.getFailureReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), payment.getDeclinedAt());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.payments.processing.domain.event.PaymentDeclined) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-008", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("card_declined", event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getDeclinedAt());
+    }
+
+    @Test
+    void reauthorizePaymentNoPaymentTest() {
+        var payment = paymentsProcessingService.reauthorizePayment(
+                new ReauthorizePaymentInput().setOrderId("ORD-404").setAttemptCount(1));
+
+        org.junit.jupiter.api.Assertions.assertNull(payment);
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void reauthorizePaymentStaleInputIsNoOpTest() {
+        // ORD-009 FAILED a3 (at the limit), ORD-008 with a stale attempt (a2 != a1), ORD-011 RETRY_EXHAUSTED,
+        // ORD-003 AUTHORIZED: no processor call, nothing changes, no event
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var service = context.paymentsProcessingService(
+                processor(request -> {
+                    calls.incrementAndGet();
+                    return PaymentProvider.AuthorizationResult.authorized("STANDIN-" + request.orderId());
+                }),
+                com.arcadiaeditions.common.TestFlowProperties.defaults());
+
+        var atLimit = service.reauthorizePayment(
+                new ReauthorizePaymentInput().setOrderId("ORD-009").setAttemptCount(3));
+        var stale = service.reauthorizePayment(
+                new ReauthorizePaymentInput().setOrderId("ORD-008").setAttemptCount(2));
+        var exhausted = service.reauthorizePayment(
+                new ReauthorizePaymentInput().setOrderId("ORD-011").setAttemptCount(3));
+        var authorized = service.reauthorizePayment(
+                new ReauthorizePaymentInput().setOrderId("ORD-003").setAttemptCount(1));
+
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.FAILED, atLimit.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(3, atLimit.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.FAILED, stale.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(1, stale.getAttemptCount());
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.RETRY_EXHAUSTED, exhausted.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.AUTHORIZED, authorized.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                PaymentStatus.FAILED,
+                paymentRepository.findByOrderId("ORD-009").orElseThrow().getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(0, calls.get());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void reauthorizePaymentBackoffDelaysTest() {
+        // ZFL header: 5 s of backoff before attempt 2, 15 s before attempt 3 (FlowProperties)
+        var backoff = new com.arcadiaeditions.payments.processing.adapter.driving.event.processing.PaymentRetryBackoff(
+                com.arcadiaeditions.common.TestFlowProperties.defaults());
+        try {
+            org.junit.jupiter.api.Assertions.assertEquals(Duration.ofSeconds(5), backoff.before(2));
+            org.junit.jupiter.api.Assertions.assertEquals(Duration.ofSeconds(15), backoff.before(3));
+        } finally {
+            backoff.shutdown();
+        }
+    }
+
+    @Test
+    void reauthorizePaymentBackoffDoesNotHoldCallerTest() throws Exception {
+        // the reauthorization is scheduled after the backoff; the caller (listener thread) returns at once
+        var backoff = new com.arcadiaeditions.payments.processing.adapter.driving.event.processing.PaymentRetryBackoff(
+                com.arcadiaeditions.common.TestFlowProperties.withBackoff(
+                        Duration.ofMillis(200), Duration.ofMillis(400)));
+        try {
+            var ran = new java.util.concurrent.CountDownLatch(1);
+            var ranAt = new java.util.concurrent.atomic.AtomicLong();
+            var ranOn = new java.util.concurrent.atomic.AtomicReference<Thread>();
+            long start = System.nanoTime();
+
+            backoff.schedule(2, () -> {
+                ranAt.set(System.nanoTime());
+                ranOn.set(Thread.currentThread());
+                ran.countDown();
+            });
+            long returnedAfter = System.nanoTime() - start;
+
+            org.junit.jupiter.api.Assertions.assertTrue(returnedAfter < Duration.ofMillis(100).toNanos());
+            org.junit.jupiter.api.Assertions.assertEquals(1, ran.getCount());
+            org.junit.jupiter.api.Assertions.assertTrue(ran.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            org.junit.jupiter.api.Assertions.assertTrue(ranAt.get() - start >= Duration.ofMillis(200).toNanos());
+            org.junit.jupiter.api.Assertions.assertNotSame(Thread.currentThread(), ranOn.get());
+        } finally {
+            backoff.shutdown();
+        }
     }
 
     @Test

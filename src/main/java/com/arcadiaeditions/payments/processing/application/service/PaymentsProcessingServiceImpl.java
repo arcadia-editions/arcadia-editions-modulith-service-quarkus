@@ -117,8 +117,11 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
                 payment.getCurrency(),
                 payment.getAttemptCount());
         var result = callProcessor(() -> paymentProvider.authorize(request));
+        return saveOutcome(payment, result);
+    }
 
-        // the outcome is saved in the caller's transaction
+    /** Saves the processor's answer in the caller's transaction: AUTHORIZED, DECLINED or FAILED, with its event. */
+    private Payment saveOutcome(Payment payment, PaymentProvider.AuthorizationResult result) {
         switch (result.outcome()) {
             case AUTHORIZED -> {
                 payment.setStatus(PaymentStatus.AUTHORIZED);
@@ -175,20 +178,58 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
 
         log.debug("Request reauthorizePayment: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the Payment this transition applies to, e.g. by a correlation key in the input
-        Payment foundPayment = java.util.List.<Payment>of().stream().findFirst().orElse(null);
-        if (foundPayment == null) {
+        // P-11 A: FAILED -> AUTHORIZATION_REQUESTED with attemptCount + 1, committed in its own transaction before the
+        // processor call; the Payment is loaded inside it, so the caller never holds a copy older than that commit.
+        // The backoff was waited before this call (PaymentRetryBackoff, in the PaymentRetried listener).
+        var requested = new boolean[] {false};
+        var payment = transactions.requiringNew(() -> {
+            var found = paymentRepository.findByOrderId(input.getOrderId());
+            if (found.isEmpty() || !canReauthorize(found.get(), input)) {
+                return found.orElse(null);
+            }
+            var current = found.get();
+            current.setAttemptCount(current.getAttemptCount() + 1);
+            current.setStatus(PaymentStatus.AUTHORIZATION_REQUESTED);
+            requested[0] = true;
+            return paymentRepository.save(current);
+        });
+        if (payment == null) {
+            // P-12 A: no Payment for the order; nothing to reauthorize, no event
+            log.debug("reauthorizePayment: no payment for order {}", input.getOrderId());
             return null;
         }
-        PaymentTransitions.ensureCanReauthorizePayment(foundPayment);
-        paymentsProcessingServiceMapper.update(foundPayment, input);
-        // TODO CUSTOM_REQUIRED: call foundPayment.setStatus(...) with one of AUTHORIZED, DECLINED, FAILED
-        var saved = paymentRepository.save(foundPayment);
-        // emit events
-        eventPublisher.onPaymentAuthorized(eventsMapper.asPaymentAuthorized(saved));
-        eventPublisher.onPaymentDeclined(eventsMapper.asPaymentDeclined(saved));
-        eventPublisher.onPaymentFailed(eventsMapper.asPaymentFailed(saved));
-        return saved;
+        if (!requested[0]) {
+            return payment;
+        }
+
+        PaymentTransitions.ensureCanReauthorizePayment(payment);
+        var request = new PaymentProvider.AuthorizationRequest(
+                payment.getOrderId(),
+                payment.getPaymentMethodId(),
+                payment.getAmount(),
+                payment.getCurrency(),
+                payment.getAttemptCount());
+        var result = callProcessor(() -> paymentProvider.authorize(request));
+        return saveOutcome(payment, result);
+    }
+
+    /**
+     * Only FAILED at input.attemptCount, below the attempt limit, is reauthorized; anything else is a redelivered or
+     * stale PaymentRetried: a no-op with no event.
+     */
+    private boolean canReauthorize(Payment payment, ReauthorizePaymentInput input) {
+        if (payment.getStatus() == PaymentStatus.FAILED
+                && Objects.equals(input.getAttemptCount(), payment.getAttemptCount())
+                && payment.getAttemptCount() < flowProperties.payments().maxAttempts()) {
+            return true;
+        }
+        log.debug(
+                "reauthorizePayment no-op, payment {} at attempt {}, input attempt {}: {}",
+                payment.getStatus(),
+                payment.getAttemptCount(),
+                input.getAttemptCount(),
+                input.getOrderId());
+        return false;
     }
 
     @Override

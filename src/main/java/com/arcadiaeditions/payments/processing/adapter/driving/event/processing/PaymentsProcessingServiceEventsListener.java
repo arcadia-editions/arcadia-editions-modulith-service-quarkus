@@ -25,22 +25,32 @@ public class PaymentsProcessingServiceEventsListener {
     private final AsyncListeners asyncListeners;
     private final PaymentsProcessingService paymentsProcessingService;
     private final PaymentsProcessingServiceEventsListenerMapper mapper;
+    private final PaymentRetryBackoff retryBackoff;
 
     @Inject
     public PaymentsProcessingServiceEventsListener(
             PaymentsProcessingService paymentsProcessingService,
             PaymentsProcessingServiceEventsListenerMapper mapper,
-            AsyncListeners asyncListeners) {
+            AsyncListeners asyncListeners,
+            PaymentRetryBackoff retryBackoff) {
         this.asyncListeners = asyncListeners;
         this.paymentsProcessingService = paymentsProcessingService;
         this.mapper = mapper;
+        this.retryBackoff = retryBackoff;
     }
 
+    /**
+     * Waits the backoff before the next attempt (PaymentRetried.attemptCount + 1) on a timer, holding no thread, then
+     * reauthorizes like every other listener (own transaction, off the timer thread).
+     */
     public void reauthorizePayment(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentRetried event) {
-        asyncListeners.run(
-                "PaymentsProcessingServiceEventsListener.reauthorizePayment",
-                event,
-                () -> paymentsProcessingService.reauthorizePayment(mapper.asReauthorizePaymentInput(event)));
+        var nextAttempt = event.getAttemptCount() == null ? 2 : event.getAttemptCount() + 1;
+        retryBackoff.schedule(
+                nextAttempt,
+                () -> asyncListeners.run(
+                        "PaymentsProcessingServiceEventsListener.reauthorizePayment",
+                        event,
+                        () -> paymentsProcessingService.reauthorizePayment(mapper.asReauthorizePaymentInput(event))));
     }
 
     public void retryPayment(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentFailed event) {
