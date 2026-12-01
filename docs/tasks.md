@@ -149,7 +149,7 @@ review: [ ]
       tests: NotificationsConsumerServiceTest
       done: claude-sonnet sonnet
       blocked by: T-15
-- [ ] T-20 bounded AFK Flow test stockGone: 409, StockUnavailableNotificationSent, no Order stored, stock counters unchanged
+- [/] T-20 bounded AFK Flow test stockGone: 409, StockUnavailableNotificationSent, no Order stored, stock counters unchanged
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:340-345
       test data: data.sql SKU-004
       tests: PlaceOrderFlowTest
@@ -172,10 +172,11 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-09
-- [/] T-23 bounded AFK cancelOrder: load by orderId, CREATED or CONFIRMED to CANCELLED with cancellationReason and cancelledAt, emit OrderCancelled; no-op, no event, when already CANCELLED
+- [x] T-23 bounded AFK cancelOrder: load by orderId, CREATED or CONFIRMED to CANCELLED with cancellationReason and cancelledAt, emit OrderCancelled; no-op, no event, when already CANCELLED
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:299-309, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:112-114, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:166-176
       test data: data.sql ORD-018, ORD-014 (already CANCELLED)
       tests: OrdersCheckoutServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-10
 - [x] T-24 bounded AFK sendOrderCancelledNotification sent branch: type ORDER_CANCELLED with the reason (for PAYMENT_VOID_FAILED the message says the hold may still show), idempotent by orderId and type, emit OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:322-334, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:96-98, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:123-133
