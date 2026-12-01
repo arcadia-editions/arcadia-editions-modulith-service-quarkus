@@ -234,7 +234,7 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-opus opus
       blocked by: T-27
-- [ ] T-29 bounded AFK Flow test retry then completed (pm_fail_once): one PaymentFailed, one PaymentRetried, ends at OrderConfirmationSent with attemptCount 2
+- [/] T-29 bounded AFK Flow test retry then completed (pm_fail_once): one PaymentFailed, one PaymentRetried, ends at OrderConfirmationSent with attemptCount 2
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:124-146
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
@@ -406,9 +406,10 @@ review: [ ]
       test data: data.sql ORD-017
       tests: OrdersCheckoutServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX T-23)
-- [/] T-60 bounded AFK PlaceOrderFlowTest helpers: one startCheckout(customer, email, paymentMethod, sku, qty, price) and one counters(sku) used by every flow test (no copies); the decline test also asserts the end event reason PAYMENT_DECLINED and Payment attemptCount 1 (no retry); javadoc names every end covered
+- [x] T-60 bounded AFK PlaceOrderFlowTest helpers: one startCheckout(customer, email, paymentMethod, sku, qty, price) and one counters(sku) used by every flow test (no copies); the decline test also asserts the end event reason PAYMENT_DECLINED and Payment attemptCount 1 (no retry); javadoc names every end covered
       tests: PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX standards, NOTE T-25)
+      done: claude-sonnet sonnet
 - [ ] T-61 mechanical AFK Test and service dedupe: releaseStock mapper checks as one parameterized test (event -> expected reason) next to one releaseStock service test; NotificationsConsumerServiceImpl one private send(notification, ...) for the three send commands
       tests: InventoryServiceTest, NotificationsConsumerServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (NOTES standards)
