@@ -391,7 +391,7 @@ review: [ ]
       tests: NotificationsConsumerServiceTest
       done: claude-sonnet sonnet
       blocked by: T-19, T-24
-- [ ] T-49 bounded AFK Flow test notificationFailed: an order cancelled by decline whose customerEmail is @fail.invalid ends at NotificationDeliveryFailed type ORDER_CANCELLED
+- [/] T-49 bounded AFK Flow test notificationFailed: an order cancelled by decline whose customerEmail is @fail.invalid ends at NotificationDeliveryFailed type ORDER_CANCELLED
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:336-345
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
@@ -437,10 +437,11 @@ review: [ ]
       tests: PlaceOrderFlowTest, PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S8.md (NOTES)
       blocked by: T-62, T-47
-- [/] T-65 advanced AFK Late authorization racing the reservation timer (timer commits first) must still void the payment: today confirmStockReservation reads lines without a lock, fails on @Version, confirmOrder rolls back with no OrderConfirmationRejected, the Payment stays AUTHORIZED forever. First a PlaceOrderFlowTest race test (pm_ok variant of race (c): authorization delivered after the timer releases); then the fix: lock the order reservation lines on read (PESSIMISTIC_WRITE custom finder used by confirmStockReservation, expireReservation, releaseStock), or treat the version failure as NOT_HELD; end state Payment VOIDED, one OrderCancelled, stock released once
+- [x] T-65 advanced AFK Late authorization racing the reservation timer (timer commits first) must still void the payment: today confirmStockReservation reads lines without a lock, fails on @Version, confirmOrder rolls back with no OrderConfirmationRejected, the Payment stays AUTHORIZED forever. First a PlaceOrderFlowTest race test (pm_ok variant of race (c): authorization delivered after the timer releases); then the fix: lock the order reservation lines on read (PESSIMISTIC_WRITE custom finder used by confirmStockReservation, expireReservation, releaseStock), or treat the version failure as NOT_HELD; end state Payment VOIDED, one OrderCancelled, stock released once
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:148-164, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:236-245
       tests: PlaceOrderFlowTest, InventoryServiceTest, StockReservationRepositoryIntegrationTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S9.md (SHOULD FIX)
+      done: claude-opus opus
 - [ ] T-66 mechanical AFK S9 review standards notes: InventoryServiceImpl imports the payments types (no fully qualified names); inventory ServicesInMemoryConfig composes the real payments in-memory context instead of a reflection Proxy with a static set; ReservationExpiredScheduler reads FlowProperties.timers() or the unused Timers mapping is removed; PlaceOrderFlowTest resets dropAuthorization after the test that sets it
       tests: InventoryServiceTest, ReservationExpiredSchedulerTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S9.md (NOTES standards)
