@@ -387,7 +387,63 @@ public class InventoryServiceTest {
     }
 
     @Test
-    void expireReservationTest() { // TODO: implement this test
+    void expireReservationTest() {
+        // fixtures: ORD-027 one RESERVED line RES-028 SKU-005 x1, expired 09:55:27, no payment
+        var before = position("SKU-005");
+        int available = before.getAvailableQuantity();
+        int reserved = before.getReservedQuantity();
+
+        var result = inventoryService.expireReservation(new ExpireReservationInput().setOrderId("ORD-027"));
+
+        var now = context.clock().instant();
+        org.junit.jupiter.api.Assertions.assertEquals(1, result.size());
+        var line = reservationsOf("ORD-027").get(0);
+        org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.RELEASED, line.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.RESERVATION_EXPIRED, line.getReleaseReason());
+        org.junit.jupiter.api.Assertions.assertEquals(now, line.getReleasedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(available + 1, position("SKU-005").getAvailableQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(reserved - 1, position("SKU-005").getReservedQuantity());
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.catalog.inventory.domain.events.StockReleased) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-027", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.RESERVATION_EXPIRED, event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals("RES-028", event.getItems().get(0).getReservationId());
+    }
+
+    @Test
+    void expireReservationPaymentStartedTest() {
+        // fixtures: ORD-028 RESERVED line past deadline, payment AUTHORIZATION_REQUESTED: payment owns the end
+        var result = inventoryService.expireReservation(new ExpireReservationInput().setOrderId("ORD-028"));
+
+        org.junit.jupiter.api.Assertions.assertTrue(result.isEmpty());
+        org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.RESERVED, reservationsOf("ORD-028").get(0).getStatus());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void expireReservationBeforeDeadlineTest() {
+        // fixtures: ORD-002 RESERVED lines expiring 10:00:02, after the fixed now 10:00:00; payments answers
+        // NO_PAYMENT here, so only the deadline guard keeps the lines
+        context.ordersWithPayment().remove("ORD-002");
+        var result = inventoryService.expireReservation(new ExpireReservationInput().setOrderId("ORD-002"));
+
+        org.junit.jupiter.api.Assertions.assertTrue(result.isEmpty());
+        org.junit.jupiter.api.Assertions.assertTrue(reservationsOf("ORD-002").stream().allMatch(r -> r.getStatus() == ReservationStatus.RESERVED));
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void expireReservationNoReservedLineTest() {
+        // late fire after the order's stock was released: no-op, no event
+        inventoryService.releaseStock(
+                new ReleaseStockInput().setOrderId("ORD-010").setReason(StockReleaseReason.PAYMENT_DECLINED));
+        context.eventPublisher().getEvents().clear();
+
+        var result = inventoryService.expireReservation(new ExpireReservationInput().setOrderId("ORD-010"));
+
+        org.junit.jupiter.api.Assertions.assertTrue(result.isEmpty());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
     }
 
     private java.util.List<StockReservation> reservationsOf(String orderId) {
