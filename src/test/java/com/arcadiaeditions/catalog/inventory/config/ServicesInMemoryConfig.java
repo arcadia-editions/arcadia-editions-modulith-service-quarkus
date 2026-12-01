@@ -17,6 +17,46 @@ public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
 
     private final Clock clock = com.arcadiaeditions.common.TestClock.fixed();
 
+    /** FlowProperties with the ZFL defaults. */
+    public static com.arcadiaeditions.common.FlowProperties flowProperties() {
+        return new com.arcadiaeditions.common.FlowProperties() {
+            @Override
+            public Payments payments() {
+                return new Payments() {
+                    @Override
+                    public int maxAttempts() {
+                        return 3;
+                    }
+
+                    @Override
+                    public Retry retry() {
+                        return new Retry() {
+                            @Override
+                            public java.time.Duration firstBackoff() {
+                                return java.time.Duration.ofSeconds(5);
+                            }
+
+                            @Override
+                            public java.time.Duration secondBackoff() {
+                                return java.time.Duration.ofSeconds(15);
+                            }
+                        };
+                    }
+
+                    @Override
+                    public Processor processor() {
+                        return () -> java.time.Duration.ofSeconds(30);
+                    }
+                };
+            }
+
+            @Override
+            public Reservation reservation() {
+                return () -> java.time.Duration.ofMinutes(10);
+            }
+        };
+    }
+
     public Clock clock() {
         return clock;
     }
@@ -24,6 +64,9 @@ public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
     private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
     protected final InventoryService inventoryService = new InventoryServiceImpl(
             stockReservationRepository(),
+            inventoryPositionRepository(),
+            clock,
+            flowProperties(),
             Mappers.getMapper(InventoryServiceMapper.class),
             eventPublisher,
             Mappers.getMapper(EventsMapper.class));
