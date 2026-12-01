@@ -313,19 +313,34 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
 
         log.debug("Request voidPayment: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the Payment this transition applies to, e.g. by a correlation key in the input
-        Payment foundPayment = java.util.List.<Payment>of().stream().findFirst().orElse(null);
-        if (foundPayment == null) {
+        var found = paymentRepository.findByOrderId(input.getOrderId());
+        if (found.isEmpty()) {
+            // no Payment for the order: nothing to void, no event
+            log.debug("voidPayment: no payment for order {}", input.getOrderId());
             return null;
         }
-        PaymentTransitions.ensureCanVoidPayment(foundPayment);
-        paymentsProcessingServiceMapper.update(foundPayment, input);
-        // TODO CUSTOM_REQUIRED: call foundPayment.setStatus(...) with one of VOIDED, VOID_FAILED
-        var saved = paymentRepository.save(foundPayment);
-        // emit events
-        eventPublisher.onPaymentVoided(eventsMapper.asPaymentVoided(saved));
-        eventPublisher.onPaymentVoidFailed(eventsMapper.asPaymentVoidFailed(saved));
-        return saved;
+        var payment = found.get();
+        if (payment.getStatus() != PaymentStatus.AUTHORIZED && payment.getStatus() != PaymentStatus.CAPTURE_FAILED) {
+            // redelivery or nothing to void (AUTHORIZATION_REQUESTED, FAILED, VOIDED...): no provider call, no event
+            log.debug("voidPayment no-op, payment of order {} is {}", input.getOrderId(), payment.getStatus());
+            return payment;
+        }
+        PaymentTransitions.ensureCanVoidPayment(payment);
+        var result = paymentProvider.voidAuthorization(new PaymentProvider.VoidRequest(
+                payment.getOrderId(),
+                payment.getPaymentMethodId(),
+                payment.getProviderReference(),
+                input.getReason()));
+        if (!result.voided()) {
+            // TODO T-39: VOID_FAILED, emit PaymentVoidFailed
+            throw new UnsupportedOperationException("void refused (T-39): " + result.reason());
+        }
+        payment.setStatus(PaymentStatus.VOIDED);
+        payment.setVoidedAt(Instant.now(clock));
+        payment = paymentRepository.save(payment);
+        eventPublisher.onPaymentVoided(
+                eventsMapper.asPaymentVoided(payment).setReason(input.getReason()));
+        return payment;
     }
 
     @Override
