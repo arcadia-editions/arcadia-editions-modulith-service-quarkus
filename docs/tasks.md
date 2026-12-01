@@ -234,10 +234,11 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-opus opus
       blocked by: T-27
-- [/] T-29 bounded AFK Flow test retry then completed (pm_fail_once): one PaymentFailed, one PaymentRetried, ends at OrderConfirmationSent with attemptCount 2
+- [x] T-29 bounded AFK Flow test retry then completed (pm_fail_once): one PaymentFailed, one PaymentRetried, ends at OrderConfirmationSent with attemptCount 2
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:124-146
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
+      done: claude-sonnet sonnet
       blocked by: T-16, T-28, T-60
 
 ## S5 orderCancelled by retries exhausted
