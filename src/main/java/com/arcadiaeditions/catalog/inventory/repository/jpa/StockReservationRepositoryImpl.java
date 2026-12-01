@@ -82,6 +82,15 @@ public class StockReservationRepositoryImpl implements StockReservationRepositor
     }
 
     @Override
+    public List<StockReservation> findByOrderIdForUpdate(String orderId) {
+        return entityManager
+                .createQuery("from StockReservation where orderId = :orderId order by id", StockReservation.class)
+                .setParameter("orderId", orderId)
+                .setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+                .getResultList();
+    }
+
+    @Override
     public List<StockReservation> findByStatusAndExpiresAtLessThanEqual(
             ReservationStatus status, java.time.Instant expiresAt) {
         return entityManager

@@ -126,8 +126,9 @@ public class InventoryServiceImpl implements InventoryService {
 
         log.debug("Request releaseStock: {}", input);
 
-        // only RESERVED or CONFIRMED reservations of the order; already RELEASED ones (redelivery) are left alone
-        var releasable = stockReservationRepository.findByOrderId(input.getOrderId()).stream()
+        // only RESERVED or CONFIRMED reservations of the order; already RELEASED ones (redelivery) are left alone.
+        // The order's lines are locked: release, expire and confirm of one order run one after the other
+        var releasable = stockReservationRepository.findByOrderIdForUpdate(input.getOrderId()).stream()
                 .filter(r -> r.getStatus() == ReservationStatus.RESERVED
                         || r.getStatus() == ReservationStatus.CONFIRMED)
                 .toList();
@@ -193,9 +194,9 @@ public class InventoryServiceImpl implements InventoryService {
 
         log.debug("Request expireReservation: {}", input);
 
-        // no-op, no event, when no line is RESERVED or the deadline has not passed (late/early fire)
+        // no-op, no event, when no line is RESERVED or the deadline has not passed (late/early fire); lines locked
         var now = clock.instant();
-        var expired = stockReservationRepository.findByOrderId(input.getOrderId()).stream()
+        var expired = stockReservationRepository.findByOrderIdForUpdate(input.getOrderId()).stream()
                 .filter(r -> r.getStatus() == ReservationStatus.RESERVED)
                 .filter(r -> !r.getExpiresAt().isAfter(now))
                 .toList();
@@ -220,7 +221,8 @@ public class InventoryServiceImpl implements InventoryService {
 
         log.debug("Request confirmStockReservation: {}", input);
 
-        var reservations = stockReservationRepository.findByOrderId(input.getOrderId());
+        // lines locked: a release racing this one commits first and is seen here (NOT_HELD), or waits for it
+        var reservations = stockReservationRepository.findByOrderIdForUpdate(input.getOrderId());
         if (reservations.isEmpty()) {
             throw new java.util.NoSuchElementException("StockReservation not found for order " + input.getOrderId());
         }

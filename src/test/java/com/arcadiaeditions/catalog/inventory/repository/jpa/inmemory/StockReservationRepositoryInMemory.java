@@ -32,6 +32,15 @@ public class StockReservationRepositoryInMemory extends InMemoryJpaRepository<St
                 .toList();
     }
 
+    /** No locks in memory: the order's reservations by id. */
+    @Override
+    public java.util.List<StockReservation> findByOrderIdForUpdate(String orderId) {
+        return entities.values().stream()
+                .filter(r -> orderId.equals(r.getOrderId()))
+                .sorted(java.util.Comparator.comparing(StockReservation::getId))
+                .toList();
+    }
+
     @Override
     public java.util.List<StockReservation> findByStatusAndExpiresAtLessThanEqual(
             ReservationStatus status, java.time.Instant expiresAt) {

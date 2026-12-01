@@ -36,6 +36,17 @@ public class StockReservationRepositoryIntegrationTest extends BaseRepositoryInt
     }
 
     @Test
+    void findByOrderIdForUpdateTest() {
+        var found = stockReservationRepository.findByOrderIdForUpdate("ORD-002");
+        Assertions.assertEquals(2, found.size());
+        Assertions.assertTrue(found.stream().allMatch(r -> "ORD-002".equals(r.getOrderId())));
+        Assertions.assertTrue(found.get(0).getId() < found.get(1).getId(), "ordered by id");
+        found.forEach(r -> Assertions.assertEquals(
+                jakarta.persistence.LockModeType.PESSIMISTIC_WRITE, entityManager.getLockMode(r)));
+        Assertions.assertTrue(stockReservationRepository.findByOrderIdForUpdate("ORD-UNKNOWN").isEmpty());
+    }
+
+    @Test
     void findByStatusAndExpiresAtLessThanEqualTest() {
         // fixtures: only ORD-027 (09:55:27) and ORD-028 (09:55:28) are RESERVED past the test now 10:00:00
         var now = Instant.parse("2026-10-14T10:00:00Z");
