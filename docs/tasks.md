@@ -125,10 +125,11 @@ review: [ ]
       tests: PlaceOrderFlowTest
       done: claude-opus opus
       blocked by: T-05, T-10, T-12, T-14, T-15
-- [/] T-55 mechanical AFK findBySkuTest asserts what the finder returns (row found, its sku, empty for an unknown sku), not the stock counters: PlaceOrderFlowTest commits a real SKU-001 order first in the same database
+- [x] T-55 mechanical AFK findBySkuTest asserts what the finder returns (row found, its sku, empty for an unknown sku), not the stock counters: PlaceOrderFlowTest commits a real SKU-001 order first in the same database
       test data: data.sql SKU-001
       tests: InventoryPositionRepositoryIntegrationTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (FIX FIRST)
+      done: grok grok-4.7
 - [/] T-56 bounded AFK PlaceOrderFlowTest payment provider probe (CDI @Decorator) active only for the flow test (e.g. a QuarkusTestProfile or an alternative enabled only there), not in every @QuarkusTest
       tests: PlaceOrderFlowTest, AsyncListenersTest, OrdersCheckoutApiIntegrationTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (standards: PlaceOrderFlowTest.java:64-117)
@@ -355,7 +356,7 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-09
-- [ ] T-46 bounded AFK confirmOrder rejected branches: Order CANCELLED (order-cancelled) or confirmStockReservation NOT_HELD (stock-not-held) emit OrderConfirmationRejected with the reason, the Order is unchanged
+- [/] T-46 bounded AFK confirmOrder rejected branches: Order CANCELLED (order-cancelled) or confirmStockReservation NOT_HELD (stock-not-held) emit OrderConfirmationRejected with the reason, the Order is unchanged
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:148-164, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:106-109, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:178-184
       test data: data.sql ORD-021 (ORDER_CANCELLED), ORD-022 (STOCK_NOT_HELD)
       tests: OrdersCheckoutServiceTest
