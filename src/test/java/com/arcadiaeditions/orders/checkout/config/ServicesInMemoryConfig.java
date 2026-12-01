@@ -21,12 +21,22 @@ public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
         return clock;
     }
 
+    private final com.arcadiaeditions.catalog.inventory.config.ServicesInMemoryConfig inventoryContext =
+            new com.arcadiaeditions.catalog.inventory.config.ServicesInMemoryConfig();
+
+    /** The in-memory catalog.inventory context behind InventoryService (called by startOrderCheckout). */
+    public com.arcadiaeditions.catalog.inventory.config.ServicesInMemoryConfig inventoryContext() {
+        return inventoryContext;
+    }
+
     private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
     protected final OrdersCheckoutService ordersCheckoutService = new OrdersCheckoutServiceImpl(
             orderRepository(),
             Mappers.getMapper(OrdersCheckoutServiceMapper.class),
             eventPublisher,
-            Mappers.getMapper(EventsMapper.class));
+            Mappers.getMapper(EventsMapper.class),
+            inventoryContext.inventoryService(),
+            clock);
 
     public OrdersCheckoutService ordersCheckoutService() {
         return ordersCheckoutService;
@@ -41,6 +51,7 @@ public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
         orderRepository().deleteAll();
         orderRepository().saveAll(orders);
         eventPublisher.getEvents().clear();
+        inventoryContext.reloadTestData();
     }
 
     public InMemoryEventPublisher eventPublisher() {
