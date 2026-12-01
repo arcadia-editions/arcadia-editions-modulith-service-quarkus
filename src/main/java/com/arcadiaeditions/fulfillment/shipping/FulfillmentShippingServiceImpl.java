@@ -80,9 +80,12 @@ public class FulfillmentShippingServiceImpl implements FulfillmentShippingServic
                         .toList()));
 
         if (!result.scheduled()) {
-            // failed branch (FAILED, failureReason, emit FulfillmentFailed): board task T-32
-            throw new UnsupportedOperationException(
-                    "scheduleFulfillment failed branch not implemented yet (T-32): " + result.reason());
+            fulfillment.setStatus(FulfillmentStatus.FAILED);
+            fulfillment.setFailureReason(result.reason());
+            fulfillment.setFailedAt(Instant.now(clock));
+            fulfillment = fulfillmentRepository.save(fulfillment);
+            eventPublisher.onFulfillmentFailed(eventsMapper.asFulfillmentFailed(fulfillment));
+            return fulfillment;
         }
 
         fulfillment.setStatus(FulfillmentStatus.SCHEDULED);
