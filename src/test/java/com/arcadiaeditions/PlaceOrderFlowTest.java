@@ -4,6 +4,7 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.arcadiaeditions.catalog.inventory.domain.ReservationStatus;
+import com.arcadiaeditions.catalog.inventory.repository.jpa.InventoryPositionRepository;
 import com.arcadiaeditions.catalog.inventory.repository.jpa.StockReservationRepository;
 import com.arcadiaeditions.common.BaseQuarkusHttpTest;
 import com.arcadiaeditions.fulfillment.shipping.FulfillmentRepository;
@@ -13,6 +14,7 @@ import com.arcadiaeditions.fulfillment.shipping.domain.FulfillmentStatus;
 import com.arcadiaeditions.notifications.consumer.domain.NotificationStatus;
 import com.arcadiaeditions.notifications.consumer.domain.NotificationType;
 import com.arcadiaeditions.notifications.consumer.domain.events.OrderConfirmationSent;
+import com.arcadiaeditions.notifications.consumer.domain.events.StockUnavailableNotificationSent;
 import com.arcadiaeditions.notifications.consumer.repository.jpa.NotificationRepository;
 import com.arcadiaeditions.orders.checkout.adapters.web.OrdersCheckoutApiController;
 import com.arcadiaeditions.orders.checkout.core.domain.OrderStatus;
@@ -123,6 +125,13 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         static final Map<String, PaymentCaptured> paymentCaptured = new ConcurrentHashMap<>();
         static final Map<String, OrderConfirmationSent> orderConfirmationSent = new ConcurrentHashMap<>();
 
+        static final Map<String, StockUnavailableNotificationSent> stockUnavailableNotificationSent =
+                new ConcurrentHashMap<>();
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) StockUnavailableNotificationSent event) {
+            stockUnavailableNotificationSent.put(event.getOrderId(), event);
+        }
+
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentAuthorized event) {
             paymentAuthorized.put(event.getOrderId(), event);
         }
@@ -147,6 +156,9 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
     @Inject
     StockReservationRepository stockReservationRepository;
+
+    @Inject
+    InventoryPositionRepository inventoryPositionRepository;
 
     @Inject
     PaymentRepository paymentRepository;
@@ -252,6 +264,70 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         assertEquals(
                 FulfillmentStatus.READY_TO_SHIP,
                 inNewTransaction(() -> fulfillmentRepository.findByOrderId(orderId).orElseThrow().getStatus()));
+    }
+
+    /** End stockGone (place-order-flow.zfl:340-345): data.sql SKU-004 has 0 available. */
+    @Test
+    void stockGone_startCheckoutWithSoldOutSku() throws Exception {
+        var requestBody = """
+            {
+              "customerId": "CUS-FLOW-004",
+              "customerEmail": "flow.stockgone@example.com",
+              "paymentMethodId": "pm_ok",
+              "currency": "EUR",
+              "items": [ { "sku": "SKU-004", "quantity": 1, "unitPrice": 79.00 } ],
+              "shippingAddress": {
+                "name": "Flow Customer",
+                "line1": "Calle Mayor 1",
+                "line2": "2B",
+                "city": "Madrid",
+                "region": "Madrid",
+                "postalCode": "28099",
+                "country": "ES"
+              }
+            }
+            """;
+        record Counters(int available, int reserved, int sold) {}
+        Supplier<Counters> counters = () -> inNewTransaction(() -> {
+            var p = inventoryPositionRepository.findBySku("SKU-004").orElseThrow();
+            return new Counters(p.getAvailableQuantity(), p.getReservedQuantity(), p.getSoldQuantity());
+        });
+        var before = counters.get();
+
+        var response = httpClient.send(
+                HttpRequest.newBuilder()
+                        .uri(resourceUri(endpoint, "/orders/start-checkout"))
+                        .header("Accept", "application/json")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(409, response.statusCode(), response.body());
+        assertTrue(
+                response.headers().firstValue("Content-Type").orElse("").startsWith("application/json"),
+                response.headers().toString());
+        var body = objectMapper.readTree(response.body());
+        var orderId = body.path("orderId").asText();
+        assertFalse(orderId.isBlank(), response.body());
+
+        // end stockGone: StockUnavailableNotificationSent
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.stockUnavailableNotificationSent.containsKey(orderId));
+        var sent = EventsRecorder.stockUnavailableNotificationSent.get(orderId);
+        assertEquals("flow.stockgone@example.com", sent.getRecipient());
+        assertEquals(java.util.List.of("SKU-004"), sent.getSkus());
+        assertNotNull(sent.getSentAt());
+
+        inNewTransaction(() -> {
+            assertTrue(orderRepository.findByOrderId(orderId).isEmpty(), "no Order stored");
+            assertTrue(stockReservationRepository.findByOrderId(orderId).isEmpty(), "no reservation");
+            var notification = notificationRepository
+                    .findByOrderIdAndType(orderId, NotificationType.STOCK_UNAVAILABLE)
+                    .orElseThrow();
+            assertEquals(NotificationStatus.SENT, notification.getStatus());
+            return null;
+        });
+        assertEquals(before, counters.get());
     }
 
     static <T> T inNewTransaction(Supplier<T> work) {
