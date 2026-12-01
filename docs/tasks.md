@@ -25,7 +25,7 @@ branch: afk/place-order-flow
 ## S0 Baseline
 review: [ ]
 
-- [/] T-01 mechanical AFK ArchitectureTest checks what this modulith is: the hexagonal and onion rules apply to the hexagonal module (com.arcadiaeditions.orders.checkout..), the "core does not depend on messaging or HTTP" rule to its core package; all three pass
+- [ ] T-01 mechanical AFK ArchitectureTest checks what this modulith is: the hexagonal and onion rules apply to the hexagonal module (com.arcadiaeditions.orders.checkout..), the "core does not depend on messaging or HTTP" rule to its core package; all three pass
       tests: ArchitectureTest, JMoleculesArchitectureTest
 - [/] T-02 mechanical AFK Repository updateTest asserts what was persisted (flush, clear, findById) with a fixed instant instead of Instant.now() (Notification, Order, Payment fail today on nanosecond rounding)
       test data: data.sql ORD-001
