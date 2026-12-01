@@ -29,6 +29,8 @@ import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.common.http.TestHTTPEndpoint;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusTestProfile;
+import io.quarkus.test.junit.TestProfile;
 import jakarta.annotation.Priority;
 import jakarta.decorator.Decorator;
 import jakarta.decorator.Delegate;
@@ -47,6 +49,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -56,8 +59,19 @@ import org.junit.jupiter.api.Test;
  * own transaction. Not transactional: every step commits.
  */
 @QuarkusTest
+@TestProfile(PlaceOrderFlowTest.ProbeProfile.class)
 @TestHTTPEndpoint(OrdersCheckoutApiController.class)
 class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
+
+    static final String PROBE_FLAG = "test.payment-provider-probe.enabled";
+
+    /** Turns the payment provider probe on: only this class runs with it (other @QuarkusTest classes pass through). */
+    public static class ProbeProfile implements QuarkusTestProfile {
+        @Override
+        public Map<String, String> getConfigOverrides() {
+            return Map.of(PROBE_FLAG, "true");
+        }
+    }
 
     /**
      * Looks at the state while a processor call is in flight, keyed by orderId (a listener of another test may still
@@ -74,6 +88,10 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         @Delegate
         PaymentProvider delegate;
 
+        // off unless ProbeProfile (PlaceOrderFlowTest only) turns it on
+        @ConfigProperty(name = PROBE_FLAG, defaultValue = "false")
+        boolean enabled;
+
         @Inject
         PaymentRepository paymentRepository;
 
@@ -85,6 +103,9 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
         @Override
         public AuthorizationResult authorize(AuthorizationRequest request) {
+            if (!enabled) {
+                return delegate.authorize(request);
+            }
             statusDuringAuthorize.put(
                     request.orderId(),
                     inNewTransaction(() -> paymentRepository.findByOrderId(request.orderId()).map(p -> p.getStatus())));
@@ -93,6 +114,9 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
         @Override
         public CaptureResult capture(CaptureRequest request) {
+            if (!enabled) {
+                return delegate.capture(request);
+            }
             // own thread, own transaction: a refusal does not mark the capture transaction rollback-only
             Optional<Throwable> outcome;
             try {
