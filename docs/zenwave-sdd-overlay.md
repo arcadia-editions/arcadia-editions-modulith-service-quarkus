@@ -23,9 +23,9 @@ implemented `place-order-flow` (reference only: never copy its Spring code blind
 | Domain summary | none; the ZFL is the summary |
 | Board of the flow in progress | `docs/tasks.md` (archived boards in `docs/tasks/`) |
 | Model gap proposals | `docs/proposals/` |
-| Test data and scenario matrix | <after test data: src/test/resources/data.sql, and what its header holds: the chains, the fixed test "now" and how tests read it (a Clock)> |
+| Test data and scenario matrix | `src/test/resources/data.sql` (header: scenario and coverage matrices, chains `ORD-001`..`ORD-028` with stock `SKU-001`..`SKU-005`, assumptions incl. the stand-in trigger values `pm_*` / postal `00000` / `@fail.invalid`, the fixed test "now" `2026-10-14T10:00:00Z` read by tests through a fixed `Clock`; loaded by `%test.quarkus.hibernate-orm.sql-load-script`) and `src/test/resources/data/jpa/<Entity>/<n>.json` |
 | Generation script | `zenwave-scripts.zw` |
-| Protected files | `ArchitectureTest`, `JMoleculesArchitectureTest`, `DockerComposeInitializer`, `TestDataLoader`, `BaseQuarkusHttpTest`, `BaseRepositoryIntegrationTest`, `data.sql` and fixtures; every `*Repository.java` / `*RepositoryImpl.java` and its in-memory twin may only gain custom finders |
+| Protected files | `JMoleculesArchitectureTest`, `DockerComposeInitializer`, `TestDataLoader`, `BaseQuarkusHttpTest`, `BaseRepositoryIntegrationTest`, `data.sql` and fixtures; every `*Repository.java` / `*RepositoryImpl.java` and its in-memory twin may only gain custom finders |
 
 **`zenwave-scripts.zw` reads the models from a packaged artifact** (`@import(...)` and `classpath:/...`):
 
@@ -86,8 +86,15 @@ mkdir -p target && ./mvnw -q -DskipTests clean compile 2>&1 | tee target/compile
 # focused tests of a task (the implementer runs only these)
 ./mvnw -q test -Dtest='<TestClass>' -Dsurefire.failIfNoSpecifiedTests=false
 # full suite with integration tests and containers (once per slice review)
-# <after generation: full suite takes about N minutes, needs Docker / Testcontainers / ...>
+# about 2 to 5 minutes (106 s 2026-12-01 with images cached, 294 s with image pulls); needs Docker (Quarkus Dev
+# Services start PostgreSQL). Failing tests do not stop it with -Dmaven.test.failure.ignore=true.
 ./mvnw -q verify
+# known failing at the baseline (2026-12-01, models 0.10.3), each fixed by a board task:
+#   ArchitectureTest (3 rules: archetype's hexagonal rules over the whole app) -> T-01
+#   OrdersCheckoutApiControllerTest.startOrderCheckoutTest (NPE baseMapper) -> T-04, T-07
+#   OrdersCheckoutApiIntegrationTest.testStartOrderCheckout_201 -> T-07, testStartOrderCheckout_409 -> T-18,
+#     testGetOrder_200 / testGetOrder_400 -> T-50
+#   flaky: {Notification,Order,Payment}RepositoryIntegrationTest.updateTest (Instant.now() nanos) -> T-02
 # lint the models
 bash .zenwave/bin/lint-zdl.sh --strict ../arcadia-editions-modulith-api
 ```
@@ -112,4 +119,7 @@ The orchestrator gives the workers the focused command (with the task's `tests:`
     `StockUnavailable` still carries a generated `orderId` as correlation id.
   - **Prices.** The client's `items[].unitPrice` and `currency` are accepted as sent; `totalAmount` =
     Σ quantity × unitPrice.
+  - **Listeners run asynchronously after commit** (person, 2026-12-01), like Spring Modulith
+    `@ApplicationModuleListener`: after the publisher's commit, off the publishing thread (ManagedExecutor), each in
+    its own transaction; POST start-checkout answers after its own commit, not after the whole flow (board T-05).
   - **Time.** Tests read a fixed "now" through an injected `java.time.Clock` (CDI producer; fixed in tests).

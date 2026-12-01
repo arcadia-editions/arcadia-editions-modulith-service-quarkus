@@ -1,23 +1,24 @@
 # Routing: who does what
 
 The orchestrator reads this file whenever it hands out work. Edit it at any time, or tell the orchestrator to ("send
-the advanced tasks to Sonnet", "Codex is out until six"): it changes this file and uses the new routing from the next
+the advanced tasks to Sonnet", "Grok is out until six"): it changes this file and uses the new routing from the next
 task. The model names are the ones in use in November 2026; change them to what you have.
 
 ## By kind of work
 
-Only Claude workers in this project: no Codex, no Grok. The first worker that is available takes the task; the next
-one is the fallback when the first is out of quota or failed twice.
+Grok for mechanical tasks only; Claude for everything else; no Codex in this project (person, 2026-12-01). The first
+worker that is available takes the task; the next one is the fallback when the first is out of quota, failed twice,
+or is busy.
 
 | Work | First | Then |
 |---|---|---|
-| mechanical (follows a pattern already in the code) | claude-sonnet | claude-opus |
+| mechanical (follows a pattern already in the code) | grok | claude-sonnet |
 | bounded (fully described by the model and the test data) | claude-sonnet | claude-opus |
 | advanced (several contexts, a scheduler, an external API) | claude-opus | claude-sonnet |
 | review (one slice, full suite) | claude-opus | claude-sonnet |
 
-A review is done by a worker that implemented none of the slice when there is one: Opus reviews slices Sonnet
-implemented. A slice with Opus tasks is reviewed by a fresh Opus subagent (another context, same model), and the
+A review is done by a worker that implemented none of the slice when there is one: Opus reviews slices Sonnet and
+Grok implemented. A slice with Opus tasks is reviewed by a fresh Opus subagent (another context, same model), and the
 orchestrator says so in its report.
 
 ## Workers
@@ -26,6 +27,15 @@ orchestrator says so in its report.
 |---|---|---|---|
 | claude-sonnet | Agent tool, `subagent_type: implementer` or `reviewer`, `model: sonnet`, `run_in_background: true` | sonnet | parallel is fine; one per clone |
 | claude-opus | the same, `model: opus` | opus | |
+| grok | `grok` (below) | grok-4.7, effort high | mechanical only; no sandbox (`--always-approve`): only in a task clone |
+
+Start Grok from the Bash tool, in the background, from the task's clone. Keep its output in the handoff folder, never
+in the conversation:
+
+```bash
+grok --cwd <clone> --model <model> --reasoning-effort <effort> --always-approve --output-format json \
+  --prompt-file <prompt-file> > <log>.json 2> <log>.err
+```
 
 ## Limits
 
