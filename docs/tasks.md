@@ -134,9 +134,10 @@ review: [ ]
       tests: PlaceOrderFlowTest, AsyncListenersTest, OrdersCheckoutApiIntegrationTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (standards: PlaceOrderFlowTest.java:64-117)
       done: claude-sonnet sonnet
-- [/] T-57 mechanical AFK Cleanup: inventory ServicesInMemoryConfig uses common TestFlowProperties (no duplicate), reservation ids through BusinessIds (RES- prefix added there), AsyncListeners self-import removed
+- [x] T-57 mechanical AFK Cleanup: inventory ServicesInMemoryConfig uses common TestFlowProperties (no duplicate), reservation ids through BusinessIds (RES- prefix added there), AsyncListeners self-import removed
       tests: InventoryServiceTest, PaymentsProcessingServiceTest, AsyncListenersTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (standards notes)
+      done: grok grok-4.7
 
 ## S2 stockGone
 path: StartOrderCheckout > startOrderCheckout > reserveStock[StockUnavailableResult] > StockUnavailable
@@ -197,10 +198,11 @@ review: [ ]
       tests: NotificationsConsumerServiceTest
       done: claude-sonnet sonnet
       blocked by: T-15
-- [/] T-25 bounded AFK Flow test orderCancelled by decline (pm_decline): stock back to available, Order CANCELLED, OrderCancelledNotificationSent
+- [x] T-25 bounded AFK Flow test orderCancelled by decline (pm_decline): stock back to available, Order CANCELLED, OrderCancelledNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:340-345
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
+      done: claude-sonnet sonnet
       blocked by: T-16, T-21, T-22, T-23, T-24, T-54
 - [x] T-54 mechanical AFK releaseStock on PaymentDeclined: the inventory listener mapper (PaymentsProcessingEventsListenerMapper) sets reason PAYMENT_DECLINED from the event type, not Enum.valueOf of the free-text reason (card_declined throws today; found by T-30)
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
@@ -336,12 +338,13 @@ path: ReservationExpired > expireReservation > getPaymentStatus[NoPaymentResult]
       > OrderConfirmationRejected > voidPayment[voided] > PaymentVoided > releaseStock (no-op)
 review: [ ]
 
-- [/] T-42 bounded AFK getPaymentStatus: NoPaymentResult when there is no Payment for the orderId, PaymentStartedResult otherwise (AUTHORIZATION_REQUESTED included)
+- [x] T-42 bounded AFK getPaymentStatus: NoPaymentResult when there is no Payment for the orderId, PaymentStartedResult otherwise (AUTHORIZATION_REQUESTED included)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:293-297, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:80-104, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:167
       test data: data.sql ORD-027 (none), ORD-028 and ORD-002 (started)
       tests: PaymentsProcessingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-08
-- [ ] T-43 bounded AFK expireReservation: call getPaymentStatus; on NoPaymentResult the order's RESERVED lines become RELEASED (RESERVATION_EXPIRED), counters back, emit StockReleased; on PaymentStartedResult nothing; no-op, no event, when no line is RESERVED or the deadline has not passed
+- [/] T-43 bounded AFK expireReservation: call getPaymentStatus; on NoPaymentResult the order's RESERVED lines become RELEASED (RESERVATION_EXPIRED), counters back, emit StockReleased; on PaymentStartedResult nothing; no-op, no event, when no line is RESERVED or the deadline has not passed
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:268-291, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:156-158
       test data: data.sql ORD-027 (release), ORD-028 (no release), ORD-002 (before deadline)
       tests: InventoryServiceTest
