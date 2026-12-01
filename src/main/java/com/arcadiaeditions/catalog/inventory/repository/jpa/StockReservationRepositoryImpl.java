@@ -72,4 +72,12 @@ public class StockReservationRepositoryImpl implements StockReservationRepositor
                 .setMaxResults(size)
                 .getResultList();
     }
+
+    @Override
+    public List<StockReservation> findByOrderId(String orderId) {
+        return entityManager
+                .createQuery("from StockReservation where orderId = :orderId order by id", StockReservation.class)
+                .setParameter("orderId", orderId)
+                .getResultList();
+    }
 }

@@ -153,17 +153,42 @@ public class InventoryServiceImpl implements InventoryService {
 
         log.debug("Request confirmStockReservation: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the StockReservation this transition applies to, e.g. by a correlation key in the
-        // input
-        StockReservation foundStockReservation = java.util.List.<StockReservation>of().stream()
-                .findFirst()
-                .orElseThrow(() -> new java.util.NoSuchElementException("StockReservation not found"));
-        StockReservationTransitions.ensureCanConfirmStockReservation(foundStockReservation);
-        inventoryServiceMapper.update(foundStockReservation, input);
-        foundStockReservation.setStatus(ReservationStatus.CONFIRMED);
-        var saved = stockReservationRepository.save(foundStockReservation);
+        var reservations = stockReservationRepository.findByOrderId(input.getOrderId());
+        if (reservations.isEmpty()) {
+            throw new java.util.NoSuchElementException("StockReservation not found for order " + input.getOrderId());
+        }
+        // TODO T-45: NOT_HELD branch when some line is no longer RESERVED (the transition guard throws until then)
+        reservations.forEach(StockReservationTransitions::ensureCanConfirmStockReservation);
+
+        var confirmedAt = clock.instant();
+        // move reserved to sold, one position per sku, locked in sku order (stable lock order)
+        var quantities = new TreeMap<String, Integer>();
+        reservations.forEach(r -> quantities.merge(r.getSku(), r.getQuantity(), Integer::sum));
+        for (var entry : quantities.entrySet()) {
+            var position = inventoryPositionRepository
+                    .findBySku(entry.getKey())
+                    .orElseThrow(() -> new java.util.NoSuchElementException(
+                            "InventoryPosition not found for sku " + entry.getKey()));
+            position.setReservedQuantity(position.getReservedQuantity() - entry.getValue());
+            position.setSoldQuantity(position.getSoldQuantity() + entry.getValue());
+            inventoryPositionRepository.save(position);
+        }
+        for (var reservation : reservations) {
+            reservation.setStatus(ReservationStatus.CONFIRMED).setConfirmedAt(confirmedAt);
+        }
+        var saved = stockReservationRepository.saveAll(reservations);
+
         // emit events
-        eventPublisher.onStockReservationConfirmed(eventsMapper.asStockReservationConfirmed(input));
-        return inventoryServiceMapper.asConfirmStockReservationResult(saved);
+        var event = new StockReservationConfirmed().setOrderId(input.getOrderId()).setConfirmedAt(confirmedAt);
+        saved.forEach(r -> event.addItems(new StockReservationConfirmedItem()
+                .setReservationId(r.getReservationId())
+                .setSku(r.getSku())
+                .setQuantity(r.getQuantity())));
+        eventPublisher.onStockReservationConfirmed(event);
+        return new ConfirmStockReservationResult()
+                .setOutcome(ConfirmStockReservationOutcome.CONFIRMED)
+                .setConfirmed(new StockReservationConfirmedResult()
+                        .setOrderId(input.getOrderId())
+                        .setConfirmedAt(confirmedAt));
     }
 }

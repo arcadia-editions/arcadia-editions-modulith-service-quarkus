@@ -28,6 +28,14 @@ public class StockReservationRepositoryIntegrationTest extends BaseRepositoryInt
     }
 
     @Test
+    void findByOrderIdTest() {
+        var found = stockReservationRepository.findByOrderId("ORD-002");
+        Assertions.assertEquals(2, found.size());
+        Assertions.assertTrue(found.stream().allMatch(r -> "ORD-002".equals(r.getOrderId())));
+        Assertions.assertTrue(stockReservationRepository.findByOrderId("ORD-UNKNOWN").isEmpty());
+    }
+
+    @Test
     void findByIdTest() {
         var id = 1L;
         var stockReservation = stockReservationRepository.findById(id);
