@@ -219,7 +219,7 @@ path: ... > retryPayment[retry-exhausted] > PaymentRetryExhausted > releaseStock
       > sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [ ] T-30 mechanical AFK releaseStock on PaymentRetryExhausted: releaseReason PAYMENT_RETRY_EXHAUSTED
+- [/] T-30 mechanical AFK releaseStock on PaymentRetryExhausted: releaseReason PAYMENT_RETRY_EXHAUSTED
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
       test data: data.sql ORD-011
       tests: InventoryServiceTest
@@ -241,10 +241,11 @@ review: [ ]
       tests: FulfillmentShippingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-11
-- [/] T-33 bounded AFK voidPayment voided branch: load by orderId; from AUTHORIZED or CAPTURE_FAILED to VOIDED through the provider port, emit PaymentVoided; null when no Payment, no-op, no event, in any other state (AUTHORIZATION_REQUESTED, FAILED, VOIDED...)
+- [x] T-33 bounded AFK voidPayment voided branch: load by orderId; from AUTHORIZED or CAPTURE_FAILED to VOIDED through the provider port, emit PaymentVoided; null when no Payment, no-op, no event, in any other state (AUTHORIZATION_REQUESTED, FAILED, VOIDED...)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:236-252, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:160-164, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:236-244
       test data: data.sql ORD-007, ORD-012, ORD-002 and ORD-008 (no-op), ORD-016 (redelivery)
       tests: PaymentsProcessingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-12
 - [ ] T-34 mechanical AFK releaseStock on PaymentVoided: CONFIRMED reservations released with PAYMENT_VOIDED, sold back to available
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
@@ -268,7 +269,7 @@ path: FulfillmentScheduled > capturePayment[PaymentCaptureFailed] > PaymentCaptu
       > releaseStock > StockReleased > cancelOrder > OrderCancelled > cancelFulfillment > FulfillmentCancelled, sendOrderCancelledNotification[sent] > end orderCancelled
 review: [ ]
 
-- [ ] T-37 bounded AFK capturePayment failure branch: CAPTURE_FAILED with failureReason capture_rejected, emit PaymentCaptureFailed; add the missing PaymentCaptureFailed -> voidPayment listener; redelivery on CAPTURE_FAILED or VOIDED is a no-op (no provider call, no event)
+- [/] T-37 bounded AFK capturePayment failure branch: CAPTURE_FAILED with failureReason capture_rejected, emit PaymentCaptureFailed; add the missing PaymentCaptureFailed -> voidPayment listener; redelivery on CAPTURE_FAILED or VOIDED is a no-op (no provider call, no event)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:190-200, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:151-164, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:228-234
       test data: data.sql ORD-006 (pm_capture_fail), ORD-012, ORD-013
       tests: PaymentsProcessingServiceTest
@@ -343,10 +344,11 @@ path: OrderCancelled > sendOrderCancelledNotification[failed] > NotificationDeli
       (and the failed outcome of sendOrderConfirmation and sendStockUnavailableNotification)
 review: [ ]
 
-- [/] T-48 bounded AFK Notification delivery failure for the three send commands: the sender fails (recipient @fail.invalid): Notification FAILED with failureReason, emit NotificationDeliveryFailed with the type
+- [x] T-48 bounded AFK Notification delivery failure for the three send commands: the sender fails (recipient @fail.invalid): Notification FAILED with failureReason, emit NotificationDeliveryFailed with the type
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:207-234, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:328-345, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:135-145
       test data: data.sql ORD-015
       tests: NotificationsConsumerServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-19, T-24
 - [ ] T-49 bounded AFK Flow test notificationFailed: an order cancelled by decline whose customerEmail is @fail.invalid ends at NotificationDeliveryFailed type ORDER_CANCELLED
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:336-345
