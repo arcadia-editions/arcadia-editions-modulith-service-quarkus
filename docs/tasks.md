@@ -43,9 +43,10 @@ review: [ ]
       tests: AsyncListenersTest, OrdersCheckoutApiIntegrationTest
       done: claude-opus opus
       blocked by: T-03
-- [/] T-52 mechanical AFK Repository updateTest for the remaining classes, as T-02: fixed instant, flush, clear, findById (StockReservation fails today on nanosecond rounding; Fulfillment and Product use Instant.now() too)
+- [x] T-52 mechanical AFK Repository updateTest for the remaining classes, as T-02: fixed instant, flush, clear, findById (StockReservation fails today on nanosecond rounding; Fulfillment and Product use Instant.now() too)
       test data: data.sql
       tests: StockReservationRepositoryIntegrationTest, FulfillmentRepositoryIntegrationTest, ProductRepositoryIntegrationTest
+      done: grok grok-4.7
 - [ ] T-53 mechanical HITL In-memory repository twins number new rows after the highest fixture id (today InMemoryJpaRepository.newId starts at 1, so the first entity a *ServiceTest saves overwrites fixture row 1, e.g. NOT-001); protected files: needs the person's OK; then restore the row-count assertion T-15 dropped from sendOrderConfirmationTest
       test data: data/jpa/*/1.json
       tests: InventoryServiceTest, PaymentsProcessingServiceTest, OrdersCheckoutServiceTest, FulfillmentShippingServiceTest, NotificationsConsumerServiceTest
@@ -199,7 +200,7 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-05, T-26
-- [ ] T-28 advanced AFK reauthorizePayment: add the missing PaymentRetried listener, which waits the backoff (5 s before attempt 2, 15 s before attempt 3) without holding a request or listener thread; FAILED to AUTHORIZATION_REQUESTED with attemptCount + 1 committed before the provider call (reload the Payment, never merge a stale copy); then the three outcomes of authorizePayment; null when no Payment, no-op on a stale input
+- [/] T-28 advanced AFK reauthorizePayment: add the missing PaymentRetried listener, which waits the backoff (5 s before attempt 2, 15 s before attempt 3) without holding a request or listener thread; FAILED to AUTHORIZATION_REQUESTED with attemptCount + 1 committed before the provider call (reload the Payment, never merge a stale copy); then the three outcomes of authorizePayment; null when no Payment, no-op on a stale input
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:59-65, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:138-146, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:135-138
       test data: data.sql ORD-008 (a1), ORD-009 (a3: at limit, no-op)
       tests: PaymentsProcessingServiceTest
