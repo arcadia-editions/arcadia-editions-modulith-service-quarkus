@@ -336,7 +336,7 @@ path: ReservationExpired > expireReservation > getPaymentStatus[NoPaymentResult]
       > OrderConfirmationRejected > voidPayment[voided] > PaymentVoided > releaseStock (no-op)
 review: [ ]
 
-- [ ] T-42 bounded AFK getPaymentStatus: NoPaymentResult when there is no Payment for the orderId, PaymentStartedResult otherwise (AUTHORIZATION_REQUESTED included)
+- [/] T-42 bounded AFK getPaymentStatus: NoPaymentResult when there is no Payment for the orderId, PaymentStartedResult otherwise (AUTHORIZATION_REQUESTED included)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:293-297, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:80-104, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:167
       test data: data.sql ORD-027 (none), ORD-028 and ORD-002 (started)
       tests: PaymentsProcessingServiceTest
@@ -357,10 +357,11 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-09
-- [/] T-46 bounded AFK confirmOrder rejected branches: Order CANCELLED (order-cancelled) or confirmStockReservation NOT_HELD (stock-not-held) emit OrderConfirmationRejected with the reason, the Order is unchanged
+- [x] T-46 bounded AFK confirmOrder rejected branches: Order CANCELLED (order-cancelled) or confirmStockReservation NOT_HELD (stock-not-held) emit OrderConfirmationRejected with the reason, the Order is unchanged
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:148-164, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:106-109, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:178-184
       test data: data.sql ORD-021 (ORDER_CANCELLED), ORD-022 (STOCK_NOT_HELD)
       tests: OrdersCheckoutServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-10, T-45
 - [ ] T-47 advanced AFK Flow tests reservation expired: (a) no payment: stock released RESERVATION_EXPIRED, Order CANCELLED, OrderCancelledNotificationSent; (b) late authorization after expiry: OrderConfirmationRejected, Payment VOIDED, releaseStock a no-op, a single OrderCancelled
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:268-309
