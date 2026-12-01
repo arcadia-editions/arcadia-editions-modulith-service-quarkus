@@ -373,7 +373,7 @@ review: [ ]
       tests: OrdersCheckoutServiceTest
       done: claude-sonnet sonnet
       blocked by: T-10, T-45
-- [ ] T-47 advanced AFK Flow tests reservation expired: (a) no payment: stock released RESERVATION_EXPIRED, Order CANCELLED, OrderCancelledNotificationSent; (b) late authorization after expiry: OrderConfirmationRejected, Payment VOIDED, releaseStock a no-op, a single OrderCancelled; (c) decide with a test whether PaymentDeclined racing the reservation timer releases once (reservations are read without a lock; review-S3 NOT CHECKED)
+- [/] T-47 advanced AFK Flow tests reservation expired: (a) no payment: stock released RESERVATION_EXPIRED, Order CANCELLED, OrderCancelledNotificationSent; (b) late authorization after expiry: OrderConfirmationRejected, Payment VOIDED, releaseStock a no-op, a single OrderCancelled; (c) decide with a test whether PaymentDeclined racing the reservation timer releases once (reservations are read without a lock; review-S3 NOT CHECKED)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:268-309
       test data: data.sql ORD-027, ORD-021, ORD-022
       tests: PlaceOrderFlowTest
@@ -422,10 +422,11 @@ review: [ ]
       tests: InventoryServiceTest, NotificationsConsumerServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (NOTES standards)
       done: grok grok-4.7
-- [/] T-62 bounded AFK S4 review: the retry flow test asserts PaymentProviderProbe.statusDuringAuthorize is AUTHORIZATION_REQUESTED (proves the commit before the provider call on a real transaction); PaymentRetryBackoff logs a scheduled task that throws; the backoff no-block assertion tolerates CI timing (no < 100 ms); PlaceOrderFlowTest javadoc lists every end covered; the retries-exhausted test counts 3 PaymentFailed and 1 PaymentRetryExhausted and checks the ORDER_CANCELLED notification SENT with sentAt (review-S5 notes); the fulfillment-failure test asserts cancelFulfillment stayed a no-op (cancelledAt null, no FulfillmentCancelled) (review-S6 note); the capture-failure test awaits FulfillmentCancelled (race: sibling async listeners of OrderCancelled), asserts the ORD-024 end shape (Payment failureReason capture_rejected and voidedAt, Fulfillment cancelledAt and cancellationReason PAYMENT_VOIDED, PaymentCaptureFailed reason) and no PaymentCaptured or OrderConfirmationSent for the order (review-S7 SHOULD FIX and note)
+- [x] T-62 bounded AFK S4 review: the retry flow test asserts PaymentProviderProbe.statusDuringAuthorize is AUTHORIZATION_REQUESTED (proves the commit before the provider call on a real transaction); PaymentRetryBackoff logs a scheduled task that throws; the backoff no-block assertion tolerates CI timing (no < 100 ms); PlaceOrderFlowTest javadoc lists every end covered; the retries-exhausted test counts 3 PaymentFailed and 1 PaymentRetryExhausted and checks the ORDER_CANCELLED notification SENT with sentAt (review-S5 notes); the fulfillment-failure test asserts cancelFulfillment stayed a no-op (cancelledAt null, no FulfillmentCancelled) (review-S6 note); the capture-failure test awaits FulfillmentCancelled (race: sibling async listeners of OrderCancelled), asserts the ORD-024 end shape (Payment failureReason capture_rejected and voidedAt, Fulfillment cancelledAt and cancellationReason PAYMENT_VOIDED, PaymentCaptureFailed reason) and no PaymentCaptured or OrderConfirmationSent for the order (review-S7 SHOULD FIX and note)
       tests: PlaceOrderFlowTest, PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S4.md (SHOULD FIX T-28, NOTES)
       blocked by: T-31, T-38, T-41
+      done: claude-sonnet sonnet
 - [x] T-63 bounded AFK voidPayment voided branch keeps the void reason: failureReason = input.reason (as the VOID_FAILED branch and the approved fixtures ORD-016/017/019 do); tests use a real reason (carrier_unavailable) and assert failureReason; the no-op test proves no provider call (count calls as the capture tests do)
       model: ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:160-164
       test data: data.sql ORD-016, ORD-007
@@ -434,7 +435,7 @@ review: [ ]
 - [ ] T-64 bounded AFK S8 review notes: the void-refused flow test asserts the ORD-026 end shape (Payment failureReason carrier_unavailable and voidFailedAt, PaymentVoidFailed reason and failedAt, Fulfillment failureReason, cancelFulfillment stayed a no-op) and uses its own customer id CUS-FLOW-009; the void-failed PaymentsProcessingServiceTest tests use a real reason (carrier_unavailable) and the VOID_FAILED redelivery test counts provider calls (0)
       tests: PlaceOrderFlowTest, PaymentsProcessingServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S8.md (NOTES)
-      blocked by: T-62
+      blocked by: T-62, T-47
       done: claude-sonnet sonnet
 - [ ] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-114, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-158
