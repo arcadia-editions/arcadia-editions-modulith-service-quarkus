@@ -14,6 +14,7 @@ import jakarta.transaction.Transactional;
 import java.math.*;
 import java.time.*;
 import java.util.*;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -83,22 +84,8 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
         notification.setStatus(NotificationStatus.PENDING);
         notification.setCreatedAt(Instant.now(clock));
 
-        var result = notificationSender.send(new NotificationSender.NotificationMessage(
-                notification.getNotificationId(),
-                notification.getType(),
-                notification.getChannel(),
-                notification.getRecipient(),
-                notification.getSubject(),
-                notification.getBody()));
-
-        if (!result.delivered()) {
-            return failDelivery(notification, result.reason());
-        }
-        notification.setStatus(NotificationStatus.SENT);
-        notification.setSentAt(Instant.now(clock));
-        notification = notificationRepository.save(notification);
-        eventPublisher.onOrderConfirmationSent(eventsMapper.asOrderConfirmationSent(notification));
-        return notification;
+        return send(notification, saved ->
+                eventPublisher.onOrderConfirmationSent(eventsMapper.asOrderConfirmationSent(saved)));
     }
 
     @Override
@@ -132,23 +119,8 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
         notification.setStatus(NotificationStatus.PENDING);
         notification.setCreatedAt(Instant.now(clock));
 
-        var result = notificationSender.send(new NotificationSender.NotificationMessage(
-                notification.getNotificationId(),
-                notification.getType(),
-                notification.getChannel(),
-                notification.getRecipient(),
-                notification.getSubject(),
-                notification.getBody()));
-
-        if (!result.delivered()) {
-            return failDelivery(notification, result.reason());
-        }
-        notification.setStatus(NotificationStatus.SENT);
-        notification.setSentAt(Instant.now(clock));
-        notification = notificationRepository.save(notification);
-        eventPublisher.onStockUnavailableNotificationSent(
-                eventsMapper.asStockUnavailableNotificationSent(notification));
-        return notification;
+        return send(notification, saved -> eventPublisher.onStockUnavailableNotificationSent(
+                eventsMapper.asStockUnavailableNotificationSent(saved)));
     }
 
     @Override
@@ -181,6 +153,19 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
         notification.setStatus(NotificationStatus.PENDING);
         notification.setCreatedAt(Instant.now(clock));
 
+        // the reason is not stored on Notification: it comes from the input
+        return send(notification, saved -> {
+            var event = eventsMapper.asOrderCancelledNotificationSent(saved);
+            event.setReason(input.getReason());
+            eventPublisher.onOrderCancelledNotificationSent(event);
+        });
+    }
+
+    /**
+     * Deliver a built notification. SENT publishes {@code onSent}; a sender failure is FAILED with
+     * NotificationDeliveryFailed.
+     */
+    private Notification send(Notification notification, Consumer<Notification> onSent) {
         var result = notificationSender.send(new NotificationSender.NotificationMessage(
                 notification.getNotificationId(),
                 notification.getType(),
@@ -195,10 +180,7 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
         notification.setStatus(NotificationStatus.SENT);
         notification.setSentAt(Instant.now(clock));
         notification = notificationRepository.save(notification);
-        // the reason is not stored on Notification: it comes from the input
-        var event = eventsMapper.asOrderCancelledNotificationSent(notification);
-        event.setReason(input.getReason());
-        eventPublisher.onOrderCancelledNotificationSent(event);
+        onSent.accept(notification);
         return notification;
     }
 
