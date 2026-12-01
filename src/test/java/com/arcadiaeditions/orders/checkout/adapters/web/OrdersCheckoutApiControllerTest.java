@@ -38,14 +38,27 @@ public class OrdersCheckoutApiControllerTest {
     @Test
     void startOrderCheckoutTest() {
         StartOrderCheckoutInputDTO reqBody = new StartOrderCheckoutInputDTO();
-        reqBody.setCustomerId("aaa");
-        reqBody.setCustomerEmail("aaa");
-        reqBody.setPaymentMethodId("aaa");
-        reqBody.setCurrency("aaa");
-        reqBody.setItems(new java.util.ArrayList<>());
-        reqBody.setShippingAddress(new ShippingAddressInputDTO());
+        reqBody.setCustomerId("CUS-NEW");
+        reqBody.setCustomerEmail("new@example.com");
+        reqBody.setPaymentMethodId("pm_ok");
+        reqBody.setCurrency("EUR");
+        var item = new OrderItemInputDTO();
+        item.setSku("SKU-001");
+        item.setQuantity(1);
+        item.setUnitPrice(new BigDecimal("20.00"));
+        reqBody.setItems(new java.util.ArrayList<>(List.of(item)));
+        var address = new ShippingAddressInputDTO();
+        address.setName("Ada");
+        address.setLine1("Calle 1");
+        address.setCity("Madrid");
+        address.setPostalCode("28001");
+        address.setCountry("ES");
+        reqBody.setShippingAddress(address);
         var response = controller.startOrderCheckout(reqBody);
         Assertions.assertEquals(201, response.getStatus());
+        var body = (OrderDTO) response.getEntity();
+        Assertions.assertTrue(body.getOrderId().startsWith("ORD-"));
+        Assertions.assertEquals(new BigDecimal("20.00"), body.getTotalAmount());
     }
 
     @Test

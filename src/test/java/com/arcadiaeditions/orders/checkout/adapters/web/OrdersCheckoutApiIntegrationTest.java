@@ -34,10 +34,10 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
               "customerId" : "customerId-agcofhzocmx1blz",
               "customerEmail" : "javier.shanahan@hotmail.co",
               "paymentMethodId" : "paymentMethodId-d2ofoei",
-              "currency" : "currency-w7nl8p4fdf2q4gva",
+              "currency" : "EUR",
               "items" : [ {
-                "sku" : "sku-aaauz3s0edk69nkjte",
-                "quantity" : 73,
+                "sku" : "SKU-001",
+                "quantity" : 1,
                 "unitPrice" : 95
               } ],
               "shippingAddress" : {
@@ -47,7 +47,7 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
                 "city" : "Cherritown",
                 "region" : "region-pv02p48objhf77dgo4p",
                 "postalCode" : "postalCode-tmdydadnkx0wf7t",
-                "country" : "Guinea-Bissau"
+                "country" : "ES"
               }
             }
         """;

@@ -1,6 +1,8 @@
 package com.arcadiaeditions.orders.checkout.core.application;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.arcadiaeditions.orders.checkout.config.*;
 import com.arcadiaeditions.orders.checkout.core.application.mappers.*;
@@ -33,7 +35,43 @@ public class OrdersCheckoutServiceTest {
     }
 
     @Test
-    void startOrderCheckoutTest() { // TODO: implement this test
+    void startOrderCheckoutReservedCreatesOrderAndEmitsOrderCreatedTest() {
+        var input = new StartOrderCheckoutInput()
+                .setCustomerId("CUS-NEW")
+                .setCustomerEmail("new@example.com")
+                .setPaymentMethodId("pm_ok")
+                .setCurrency("EUR")
+                .addItems(new OrderItemInput().setSku("SKU-001").setQuantity(2).setUnitPrice(new java.math.BigDecimal("10.50")))
+                .addItems(new OrderItemInput().setSku("SKU-002").setQuantity(1).setUnitPrice(new java.math.BigDecimal("5.00")))
+                .setShippingAddress(new ShippingAddressInput()
+                        .setName("Ada")
+                        .setLine1("Calle 1")
+                        .setCity("Madrid")
+                        .setPostalCode("28001")
+                        .setCountry("ES"));
+
+        var order = ordersCheckoutService.startOrderCheckout(input);
+
+        assertTrue(order.getOrderId().startsWith("ORD-"));
+        assertEquals(OrderStatus.CREATED, order.getStatus());
+        assertEquals(new java.math.BigDecimal("26.00"), order.getTotalAmount());
+        assertEquals("EUR", order.getCurrency());
+        assertEquals(2, order.getItems().size());
+        assertEquals(Instant.parse("2026-10-14T10:00:00Z"), order.getCreatedAt());
+        assertNotNull(order.getId());
+        assertNotNull(orderRepository.findById(order.getId()));
+
+        var events = context.eventPublisher().getEvents();
+        assertEquals(1, events.size());
+        var created = (com.arcadiaeditions.orders.checkout.core.domain.events.OrderCreated) events.get(0);
+        assertEquals(order.getOrderId(), created.getOrderId());
+        assertEquals(new java.math.BigDecimal("26.00"), created.getAmount());
+        assertEquals("EUR", created.getCurrency());
+        assertEquals("pm_ok", created.getPaymentMethodId());
+
+        // stock reserved: SKU-001 avail 9 -> 7
+        var position = context.inventoryContext().inventoryPositionRepository().findBySku("SKU-001").orElseThrow();
+        assertEquals(7, position.getAvailableQuantity());
     }
 
     @Test
