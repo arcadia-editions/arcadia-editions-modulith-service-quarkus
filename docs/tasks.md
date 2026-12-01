@@ -48,22 +48,24 @@ path: StartOrderCheckout > startOrderCheckout > reserveStock[StockReservedResult
       > capturePayment[PaymentCaptured] > recordPaymentCaptured, sendOrderConfirmation[sent] > end completed
 review: [ ]
 
-- [/] T-06 bounded AFK reserveStock reserved branch: every line available, one RESERVED StockReservation per line (orderId, sku, quantity, reservedAt, expiresAt = reservedAt + 10 min from the Clock), InventoryPosition available moves to reserved under a pessimistic write lock (findBySku), StockReservedResult with the lines
+- [x] T-06 bounded AFK reserveStock reserved branch: every line available, one RESERVED StockReservation per line (orderId, sku, quantity, reservedAt, expiresAt = reservedAt + 10 min from the Clock), InventoryPosition available moves to reserved under a pessimistic write lock (findBySku), StockReservedResult with the lines
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:101-105, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:100-134, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:139-140
       test data: data.sql SKU-001, SKU-002, data/jpa/InventoryPosition/1.json
       tests: InventoryServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-03
 - [ ] T-07 bounded AFK startOrderCheckout reserved branch: call InventoryService.reserveStock, create the Order CREATED with an ORD id and totalAmount = Σ quantity × unitPrice, emit OrderCreated only (amount = totalAmount); 201 with the order
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:78-93, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-100, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:121-131
       test data: data.sql SKU-001 (avail 9)
       tests: OrdersCheckoutServiceTest, OrdersCheckoutApiControllerTest, OrdersCheckoutApiIntegrationTest
       blocked by: T-04, T-06
-- [/] T-08 advanced AFK authorizePayment authorized branch: get-or-create the Payment by orderId; commit AUTHORIZATION_REQUESTED (attemptCount 1) in its own transaction before calling the provider, so a call in flight counts as started; PaymentProvider port with a stand-in adapter implementing every trigger of the data.sql assumptions (pm_decline, pm_fail_once, pm_fail_always, pm_capture_fail, pm_void_fail; provider references STANDIN-<orderId>); a call longer than 30 s ends FAILED processor_timeout, a call that throws ends FAILED processor_error (never left AUTHORIZATION_REQUESTED); emit PaymentAuthorized
+- [x] T-08 advanced AFK authorizePayment authorized branch: get-or-create the Payment by orderId; commit AUTHORIZATION_REQUESTED (attemptCount 1) in its own transaction before calling the provider, so a call in flight counts as started; PaymentProvider port with a stand-in adapter implementing every trigger of the data.sql assumptions (pm_decline, pm_fail_once, pm_fail_always, pm_capture_fail, pm_void_fail; provider references STANDIN-<orderId>); a call longer than 30 s ends FAILED processor_timeout, a call that throws ends FAILED processor_error (never left AUTHORIZATION_REQUESTED); emit PaymentAuthorized
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:107-122, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:117-128
       test data: data.sql ORD-002, data/jpa/Payment/2.json
       tests: PaymentsProcessingServiceTest
+      done: claude-opus opus
       blocked by: T-03
-- [ ] T-09 bounded AFK confirmStockReservation confirmed branch: the order's RESERVED reservations become CONFIRMED, InventoryPosition reserved moves to sold, emit StockReservationConfirmed, StockReservationConfirmedResult
+- [/] T-09 bounded AFK confirmStockReservation confirmed branch: the order's RESERVED reservations become CONFIRMED, InventoryPosition reserved moves to sold, emit StockReservationConfirmed, StockReservationConfirmedResult
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:166-176, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:78-98, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:162-163
       test data: data.sql ORD-003, ORD-002 (two lines)
       tests: InventoryServiceTest
@@ -73,7 +75,7 @@ review: [ ]
       test data: data.sql ORD-003, ORD-004
       tests: OrdersCheckoutServiceTest
       blocked by: T-07, T-09
-- [ ] T-11 advanced AFK scheduleFulfillment scheduled branch: idempotent by orderId (an existing Fulfillment is returned, no event), FulfillmentDecision port with a stand-in adapter (postal code 00000 fails carrier_unavailable), Fulfillment SCHEDULED with a FUL id, emit FulfillmentScheduled
+- [/] T-11 advanced AFK scheduleFulfillment scheduled branch: idempotent by orderId (an existing Fulfillment is returned, no event), FulfillmentDecision port with a stand-in adapter (postal code 00000 fails carrier_unavailable), Fulfillment SCHEDULED with a FUL id, emit FulfillmentScheduled
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:178-188, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:98-103
       test data: data.sql ORD-004, ORD-001 (redelivery)
       tests: FulfillmentShippingServiceTest
