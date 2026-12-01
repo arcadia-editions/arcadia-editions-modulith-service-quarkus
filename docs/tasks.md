@@ -38,7 +38,7 @@ review: [ ]
       done: claude-sonnet sonnet
 - [ ] T-04 mechanical AFK Problem details: JAX-RS ExceptionMappers, NoSuchElementException 404, invalid state transition 409; OrdersCheckoutApiControllerTest builds its mapper with its BaseMapper (NPE on baseMapper today)
       tests: OrdersCheckoutApiControllerTest
-- [ ] T-05 advanced AFK Listeners run like Spring Modulith @ApplicationModuleListener: each cross-context listener runs after the publisher's commit, off the publishing thread (ManagedExecutor), in its own transaction, and logs a failure; POST start-checkout answers after its own commit, not after the whole flow. Keep the generated listener classes and mappers; one shared helper in common
+- [/] T-05 advanced AFK Listeners run like Spring Modulith @ApplicationModuleListener: each cross-context listener runs after the publisher's commit, off the publishing thread (ManagedExecutor), in its own transaction, and logs a failure; POST start-checkout answers after its own commit, not after the whole flow. Keep the generated listener classes and mappers; one shared helper in common
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:67-68
       tests: OrdersCheckoutApiIntegrationTest
       blocked by: T-03
@@ -80,10 +80,11 @@ review: [ ]
       test data: data.sql ORD-003, ORD-004
       tests: OrdersCheckoutServiceTest
       blocked by: T-07, T-09
-- [/] T-11 advanced AFK scheduleFulfillment scheduled branch: idempotent by orderId (an existing Fulfillment is returned, no event), FulfillmentDecision port with a stand-in adapter (postal code 00000 fails carrier_unavailable), Fulfillment SCHEDULED with a FUL id, emit FulfillmentScheduled
+- [x] T-11 advanced AFK scheduleFulfillment scheduled branch: idempotent by orderId (an existing Fulfillment is returned, no event), FulfillmentDecision port with a stand-in adapter (postal code 00000 fails carrier_unavailable), Fulfillment SCHEDULED with a FUL id, emit FulfillmentScheduled
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:178-188, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:98-103
       test data: data.sql ORD-004, ORD-001 (redelivery)
       tests: FulfillmentShippingServiceTest
+      done: claude-opus opus
       blocked by: T-03
 - [x] T-12 bounded AFK capturePayment success branch: load by orderId, AUTHORIZED to CAPTURED through the provider port, emit PaymentCaptured with customerEmail; redelivery on CAPTURED returns it, no provider call, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:190-200, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:151-153, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:217-226
