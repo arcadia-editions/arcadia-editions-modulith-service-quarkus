@@ -71,6 +71,7 @@ public class PaymentRepositoryIntegrationTest extends BaseRepositoryIntegrationT
     @Test
     void updateTest() {
         var id = 1L;
+        var now = Instant.parse("2026-10-14T10:00:00Z");
         var payment = paymentRepository.findById(id);
         if (payment == null) {
             throw new java.util.NoSuchElementException("Payment not found with id: " + id);
@@ -84,30 +85,36 @@ public class PaymentRepositoryIntegrationTest extends BaseRepositoryIntegrationT
         payment.setStatus(PaymentStatus.values()[0]);
         payment.setProviderReference("");
         payment.setAttemptCount(0);
-        payment.setAuthorizedAt(Instant.now());
-        payment.setDeclinedAt(Instant.now());
-        payment.setFailedAt(Instant.now());
-        payment.setCapturedAt(Instant.now());
-        payment.setVoidedAt(Instant.now());
-        payment.setVoidFailedAt(Instant.now());
+        payment.setAuthorizedAt(now);
+        payment.setDeclinedAt(now);
+        payment.setFailedAt(now);
+        payment.setCapturedAt(now);
+        payment.setVoidedAt(now);
+        payment.setVoidFailedAt(now);
         payment.setFailureReason("");
 
-        var updated = paymentRepository.save(payment);
+        paymentRepository.save(payment);
+        entityManager.flush();
+        entityManager.clear();
+        var updated = paymentRepository.findById(id);
+        if (updated == null) {
+            throw new java.util.NoSuchElementException("Payment not found with id: " + id);
+        }
         Assertions.assertEquals("", updated.getOrderId());
         Assertions.assertEquals("", updated.getCustomerId());
         Assertions.assertEquals("", updated.getPaymentMethodId());
         Assertions.assertEquals("", updated.getCustomerEmail());
-        Assertions.assertEquals(BigDecimal.valueOf(0), updated.getAmount());
+        Assertions.assertEquals(0, BigDecimal.ZERO.compareTo(updated.getAmount()));
         Assertions.assertEquals("", updated.getCurrency());
         Assertions.assertEquals(PaymentStatus.values()[0], updated.getStatus());
         Assertions.assertEquals("", updated.getProviderReference());
         Assertions.assertEquals(0, updated.getAttemptCount());
-        Assertions.assertEquals(Instant.now(), updated.getAuthorizedAt());
-        Assertions.assertEquals(Instant.now(), updated.getDeclinedAt());
-        Assertions.assertEquals(Instant.now(), updated.getFailedAt());
-        Assertions.assertEquals(Instant.now(), updated.getCapturedAt());
-        Assertions.assertEquals(Instant.now(), updated.getVoidedAt());
-        Assertions.assertEquals(Instant.now(), updated.getVoidFailedAt());
+        Assertions.assertEquals(now, updated.getAuthorizedAt());
+        Assertions.assertEquals(now, updated.getDeclinedAt());
+        Assertions.assertEquals(now, updated.getFailedAt());
+        Assertions.assertEquals(now, updated.getCapturedAt());
+        Assertions.assertEquals(now, updated.getVoidedAt());
+        Assertions.assertEquals(now, updated.getVoidFailedAt());
         Assertions.assertEquals("", updated.getFailureReason());
     }
 
