@@ -362,8 +362,16 @@ public class PaymentsProcessingServiceImpl implements PaymentsProcessingService 
 
         log.debug("Request getPaymentStatus: {}", input);
 
-        var payment = paymentsProcessingServiceMapper.update(new Payment(), input);
-        // TODO: implement this method
-        return paymentsProcessingServiceMapper.asGetPaymentStatusResult(payment);
+        // read only: STARTED for any existing Payment (AUTHORIZATION_REQUESTED included), NO_PAYMENT otherwise
+        return paymentRepository
+                .findByOrderId(input.getOrderId())
+                .map(payment -> new GetPaymentStatusResult()
+                        .setOutcome(GetPaymentStatusOutcome.STARTED)
+                        .setStarted(new PaymentStartedResult()
+                                .setOrderId(payment.getOrderId())
+                                .setStatus(payment.getStatus())))
+                .orElseGet(() -> new GetPaymentStatusResult()
+                        .setOutcome(GetPaymentStatusOutcome.NO_PAYMENT)
+                        .setNoPayment(new NoPaymentResult().setOrderId(input.getOrderId())));
     }
 }

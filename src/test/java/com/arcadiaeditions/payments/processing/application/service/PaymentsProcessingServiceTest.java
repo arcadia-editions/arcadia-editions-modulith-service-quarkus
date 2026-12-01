@@ -732,7 +732,24 @@ public class PaymentsProcessingServiceTest {
     }
 
     @Test
-    void getPaymentStatusTest() { // TODO: implement this test
+    void getPaymentStatusTest() {
+        // ORD-027 (no Payment): NO_PAYMENT
+        var none = paymentsProcessingService.getPaymentStatus(new GetPaymentStatusInput().setOrderId("ORD-027"));
+        org.junit.jupiter.api.Assertions.assertEquals(GetPaymentStatusOutcome.NO_PAYMENT, none.getOutcome());
+        org.junit.jupiter.api.Assertions.assertNotNull(none.getNoPayment());
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-027", none.getNoPayment().getOrderId());
+        org.junit.jupiter.api.Assertions.assertNull(none.getStarted());
+
+        // ORD-028 and ORD-002 (AUTHORIZATION_REQUESTED): STARTED
+        for (var orderId : new String[] {"ORD-028", "ORD-002"}) {
+            var started = paymentsProcessingService.getPaymentStatus(new GetPaymentStatusInput().setOrderId(orderId));
+            org.junit.jupiter.api.Assertions.assertEquals(GetPaymentStatusOutcome.STARTED, started.getOutcome());
+            org.junit.jupiter.api.Assertions.assertNull(started.getNoPayment());
+            org.junit.jupiter.api.Assertions.assertEquals(orderId, started.getStarted().getOrderId());
+            org.junit.jupiter.api.Assertions.assertEquals(
+                    PaymentStatus.AUTHORIZATION_REQUESTED, started.getStarted().getStatus());
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
     }
 
     @Test
