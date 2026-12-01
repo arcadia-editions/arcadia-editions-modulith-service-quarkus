@@ -75,9 +75,8 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
                         new ReserveStockItemInput().setSku(item.getSku()).setQuantity(item.getQuantity())));
         var result = inventoryService.reserveStock(reserveStockInput);
         if (result.getOutcome() != ReserveStockOutcome.RESERVED) {
-            // nothing persisted; the event carries the generated orderId as correlation id
+            // nothing persisted; the mapper carries the generated orderId (result.orderId) as correlation id
             var event = eventsMapper.asStockUnavailable(input, result.getUnavailable());
-            event.setOrderId(orderId);
             eventPublisher.onStockUnavailable(event);
             throw new StockUnavailableException(event);
         }

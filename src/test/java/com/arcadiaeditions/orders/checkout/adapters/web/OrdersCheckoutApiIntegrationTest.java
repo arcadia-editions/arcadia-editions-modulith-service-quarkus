@@ -1,5 +1,7 @@
 package com.arcadiaeditions.orders.checkout.adapters.web;
 
+import static org.awaitility.Awaitility.await;
+
 import io.quarkus.test.common.http.TestHTTPEndpoint;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -124,7 +126,7 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
               "paymentMethodId" : "pm_ok",
               "currency" : "EUR",
               "items" : [ {
-                "sku" : "SKU-001",
+                "sku" : "SKU-004",
                 "quantity" : 100,
                 "unitPrice" : 28
               } ],
@@ -150,33 +152,26 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
         );
         Assertions.assertEquals(409, httpResponse.statusCode());
         Assertions.assertTrue(httpResponse.headers().firstValue("Content-Type").orElse("").startsWith("application/json"));
-        var problem = new com.fasterxml.jackson.databind.ObjectMapper().readTree(httpResponse.body());
-        Assertions.assertEquals(2, problem.size());
-        var orderId = problem.get("orderId").asText();
+        var stockUnavailable = new com.fasterxml.jackson.databind.ObjectMapper().readTree(httpResponse.body());
+        Assertions.assertEquals(2, stockUnavailable.size());
+        var orderId = stockUnavailable.get("orderId").asText();
         Assertions.assertTrue(orderId.startsWith("ORD-"));
-        Assertions.assertEquals(1, problem.get("unavailableItems").size());
-        var item = problem.get("unavailableItems").get(0);
-        Assertions.assertEquals("SKU-001", item.get("sku").asText());
+        Assertions.assertEquals(1, stockUnavailable.get("unavailableItems").size());
+        var item = stockUnavailable.get("unavailableItems").get(0);
+        Assertions.assertEquals("SKU-004", item.get("sku").asText());
         Assertions.assertEquals(3, item.size());
         Assertions.assertEquals(100, item.get("requestedQuantity").asInt());
-        // SKU-001 avail 9 at baseline, less what other tests of the class reserved
-        Assertions.assertTrue(item.get("availableQuantity").asInt() <= 9);
+        Assertions.assertEquals(0, item.get("availableQuantity").asInt());
 
         // nothing persisted
         Assertions.assertEquals(ordersBefore, orderRepository.findAll().size());
 
         // StockUnavailable still reaches the notification listener: the transaction committed (no rollback)
-        var deadline = System.currentTimeMillis() + 10_000;
-        java.util.Optional<com.arcadiaeditions.notifications.consumer.domain.Notification> notification =
-            java.util.Optional.empty();
-        while (notification.isEmpty() && System.currentTimeMillis() < deadline) {
-            notification = notificationRepository.findByOrderIdAndType(
-                orderId, com.arcadiaeditions.notifications.consumer.domain.NotificationType.STOCK_UNAVAILABLE);
-            if (notification.isEmpty()) {
-                Thread.sleep(100);
-            }
-        }
-        Assertions.assertTrue(notification.isPresent(), "StockUnavailable notification not created");
+        var notification = await().atMost(java.time.Duration.ofSeconds(10))
+            .until(() -> io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(
+                () -> notificationRepository.findByOrderIdAndType(
+                    orderId, com.arcadiaeditions.notifications.consumer.domain.NotificationType.STOCK_UNAVAILABLE)),
+                java.util.Optional::isPresent);
         Assertions.assertEquals("stock.unavailable@example.com", notification.get().getRecipient());
         }
 
