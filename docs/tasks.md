@@ -57,7 +57,7 @@ review: [ ]
 path: StartOrderCheckout > startOrderCheckout > reserveStock[StockReservedResult] > OrderCreated > authorizePayment[authorized]
       > PaymentAuthorized > confirmOrder[confirmed] > confirmStockReservation > OrderConfirmed > scheduleFulfillment[FulfillmentScheduled]
       > capturePayment[PaymentCaptured] > recordPaymentCaptured, sendOrderConfirmation[sent] > end completed
-review: [ ]
+review: [x] PASS on fix round (claude-opus fresh, reports/review-S1b.md; round 1 FIX reports/review-S1.md)
 
 - [x] T-06 bounded AFK reserveStock reserved branch: every line available, one RESERVED StockReservation per line (orderId, sku, quantity, reservedAt, expiresAt = reservedAt + 10 min from the Clock), InventoryPosition available moves to reserved under a pessimistic write lock (findBySku), StockReservedResult with the lines
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:101-105, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:100-134, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:139-140
@@ -172,7 +172,7 @@ review: [x] PASS (claude-opus, reports/review-S2.md)
 ## S3 orderCancelled by payment declined
 path: OrderCreated > authorizePayment[declined] > PaymentDeclined > releaseStock > StockReleased > cancelOrder > OrderCancelled
       > sendOrderCancelledNotification[sent] > end orderCancelled
-review: [ ]
+review: [x] PASS (claude-opus, reports/review-S3.md)
 
 - [x] T-21 bounded AFK authorizePayment declined branch: DECLINED with declinedAt and reason card_declined, emit PaymentDeclined, no retry
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:114-122, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:125-128, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:181-189
@@ -238,7 +238,7 @@ review: [ ]
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:124-146
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
-      blocked by: T-16, T-28
+      blocked by: T-16, T-28, T-60
 
 ## S5 orderCancelled by retries exhausted
 path: ... > retryPayment[retry-exhausted] > PaymentRetryExhausted > releaseStock > StockReleased > cancelOrder > OrderCancelled
@@ -366,7 +366,7 @@ review: [ ]
       tests: OrdersCheckoutServiceTest
       done: claude-sonnet sonnet
       blocked by: T-10, T-45
-- [ ] T-47 advanced AFK Flow tests reservation expired: (a) no payment: stock released RESERVATION_EXPIRED, Order CANCELLED, OrderCancelledNotificationSent; (b) late authorization after expiry: OrderConfirmationRejected, Payment VOIDED, releaseStock a no-op, a single OrderCancelled
+- [ ] T-47 advanced AFK Flow tests reservation expired: (a) no payment: stock released RESERVATION_EXPIRED, Order CANCELLED, OrderCancelledNotificationSent; (b) late authorization after expiry: OrderConfirmationRejected, Payment VOIDED, releaseStock a no-op, a single OrderCancelled; (c) decide with a test whether PaymentDeclined racing the reservation timer releases once (reservations are read without a lock; review-S3 NOT CHECKED)
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:268-309
       test data: data.sql ORD-027, ORD-021, ORD-022
       tests: PlaceOrderFlowTest
@@ -392,7 +392,7 @@ review: [ ]
 ## S11 Polish
 review: [ ]
 
-- [ ] T-50 bounded AFK getOrder read side: 200 with the order (data.sql id 1), 404 when absent, 400 for an invalid id, as OrdersCheckoutApiIntegrationTest expects
+- [/] T-50 bounded AFK getOrder read side: 200 with the order (data.sql id 1), 404 when absent, 400 for an invalid id, as OrdersCheckoutApiIntegrationTest expects
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:117, ../arcadia-editions-modulith-api/orders-checkout-openapi.yml
       test data: data.sql ORD-001
       tests: OrdersCheckoutApiIntegrationTest
@@ -400,6 +400,17 @@ review: [ ]
 - [ ] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems
       tests: OrdersCheckoutApiIntegrationTest, OrdersCheckoutServiceTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S2.md (standards)
+- [ ] T-59 mechanical AFK cancelOrderConfirmedMovesToCancelledTest uses a CONFIRMED fixture (ORD-017 or ORD-004), so the CONFIRMED -> CANCELLED transition is proved (ORD-003 is CREATED)
+      model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:112-114
+      test data: data.sql ORD-017
+      tests: OrdersCheckoutServiceTest
+      fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX T-23)
+- [/] T-60 bounded AFK PlaceOrderFlowTest helpers: one startCheckout(customer, email, paymentMethod, sku, qty, price) and one counters(sku) used by every flow test (no copies); the decline test also asserts the end event reason PAYMENT_DECLINED and Payment attemptCount 1 (no retry); javadoc names every end covered
+      tests: PlaceOrderFlowTest
+      fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX standards, NOTE T-25)
+- [ ] T-61 mechanical AFK Test and service dedupe: releaseStock mapper checks as one parameterized test (event -> expected reason) next to one releaseStock service test; NotificationsConsumerServiceImpl one private send(notification, ...) for the three send commands
+      tests: InventoryServiceTest, NotificationsConsumerServiceTest
+      fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (NOTES standards)
 - [ ] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-114, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-158
       tests: ModuleBoundariesTest
