@@ -30,8 +30,91 @@ public class NotificationsConsumerServiceTest {
         context.reloadTestData();
     }
 
+    static SendOrderConfirmationInput confirmationInput(String orderId, String customerId, String customerEmail) {
+        return new SendOrderConfirmationInput()
+                .setOrderId(orderId)
+                .setCustomerId(customerId)
+                .setCustomerEmail(customerEmail);
+    }
+
     @Test
-    void sendOrderConfirmationTest() { // TODO: implement this test
+    void sendOrderConfirmationTest() {
+        // ORD-006 (data.sql): no Notification yet; PaymentCaptured delivered, deliverable recipient -> sent
+        // (no total-count assertion: the in-memory twin's newId() starts at 1 and reuses fixture ids)
+        var notification = notificationsConsumerService.sendOrderConfirmation(
+                confirmationInput("ORD-006", "CUST-006", "customer006@example.com"));
+
+        var saved = notificationRepository.findAll().stream()
+                .filter(n -> "ORD-006".equals(n.getOrderId()))
+                .toList();
+        org.junit.jupiter.api.Assertions.assertEquals(1, saved.size());
+        org.junit.jupiter.api.Assertions.assertSame(saved.get(0), notification);
+        org.junit.jupiter.api.Assertions.assertNotNull(notification.getId());
+        org.junit.jupiter.api.Assertions.assertTrue(notification.getNotificationId().startsWith("NOT-"));
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.SENT, notification.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationType.ORDER_CONFIRMATION, notification.getType());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationChannel.EMAIL, notification.getChannel());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-006", notification.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals("customer006@example.com", notification.getRecipient());
+        org.junit.jupiter.api.Assertions.assertNotNull(notification.getSubject());
+        org.junit.jupiter.api.Assertions.assertTrue(notification.getBody().contains("ORD-006"));
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), notification.getCreatedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), notification.getSentAt());
+        org.junit.jupiter.api.Assertions.assertNull(notification.getFailedAt());
+        org.junit.jupiter.api.Assertions.assertNull(notification.getFailureReason());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.notifications.consumer.domain.events.OrderConfirmationSent) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals(notification.getNotificationId(), event.getNotificationId());
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-006", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-006", event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationChannel.EMAIL, event.getChannel());
+        org.junit.jupiter.api.Assertions.assertEquals("customer006@example.com", event.getRecipient());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getSentAt());
+    }
+
+    @Test
+    void sendOrderConfirmationRedeliveryIsNoOpTest() {
+        // ORD-001 (data/jpa/Notification/1.json): ORDER_CONFIRMATION NOT-001 already SENT; PaymentCaptured redelivered
+        var before = notificationRepository.findAll().size();
+
+        var notification = notificationsConsumerService.sendOrderConfirmation(
+                confirmationInput("ORD-001", "CUST-001", "customer@example.com"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(before, notificationRepository.findAll().size());
+        org.junit.jupiter.api.Assertions.assertEquals("NOT-001", notification.getNotificationId());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.SENT, notification.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-09-26T13:07:00Z"), notification.getSentAt());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
+
+    @Test
+    void sendOrderConfirmationIdempotencyIsPerTypeTest() {
+        // ORD-013 has an ORDER_CANCELLED notification (NOT-002), not a confirmation: the key is orderId AND type
+        var notification = notificationsConsumerService.sendOrderConfirmation(
+                confirmationInput("ORD-013", "CUST-013", "customer013@example.com"));
+
+        org.junit.jupiter.api.Assertions.assertNotEquals("NOT-002", notification.getNotificationId());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationType.ORDER_CONFIRMATION, notification.getType());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.SENT, notification.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(1, context.eventPublisher().getEvents().size());
+    }
+
+    @Test
+    void standInNotificationSenderTest() {
+        // data.sql assumptions: a recipient ending in @fail.invalid fails (mailbox_unavailable), any other is delivered
+        var sender = new com.arcadiaeditions.notifications.consumer.sender.StandInNotificationSender();
+        var failed = sender.send(new NotificationSender.NotificationMessage(
+                "NOT-X", NotificationType.ORDER_CONFIRMATION, NotificationChannel.EMAIL,
+                "customer015@fail.invalid", "s", "b"));
+        org.junit.jupiter.api.Assertions.assertFalse(failed.delivered());
+        org.junit.jupiter.api.Assertions.assertEquals("mailbox_unavailable", failed.reason());
+        var sent = sender.send(new NotificationSender.NotificationMessage(
+                "NOT-Y", NotificationType.ORDER_CONFIRMATION, NotificationChannel.EMAIL,
+                "customer006@example.com", "s", "b"));
+        org.junit.jupiter.api.Assertions.assertTrue(sent.delivered());
+        org.junit.jupiter.api.Assertions.assertNull(sent.reason());
     }
 
     @Test

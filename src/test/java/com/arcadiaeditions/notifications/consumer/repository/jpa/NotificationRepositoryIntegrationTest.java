@@ -39,6 +39,20 @@ public class NotificationRepositoryIntegrationTest extends BaseRepositoryIntegra
     }
 
     @Test
+    void findByOrderIdAndTypeTest() {
+        // NOT-001: ORD-001 ORDER_CONFIRMATION; NOT-002: ORD-013 ORDER_CANCELLED (data.sql)
+        var found = notificationRepository.findByOrderIdAndType("ORD-001", NotificationType.ORDER_CONFIRMATION);
+        Assertions.assertTrue(found.isPresent());
+        Assertions.assertEquals("NOT-001", found.get().getNotificationId());
+        Assertions.assertTrue(notificationRepository
+                .findByOrderIdAndType("ORD-013", NotificationType.ORDER_CONFIRMATION)
+                .isEmpty());
+        Assertions.assertTrue(notificationRepository
+                .findByOrderIdAndType("ORD-999", NotificationType.ORDER_CONFIRMATION)
+                .isEmpty());
+    }
+
+    @Test
     void saveTest() {
         var notification = new Notification();
         notification.setNotificationId("");
