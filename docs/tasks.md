@@ -25,8 +25,9 @@ branch: afk/place-order-flow
 ## S0 Baseline
 review: [ ]
 
-- [/] T-01 mechanical AFK ArchitectureTest checks what this modulith is: the hexagonal and onion rules apply to the hexagonal module (com.arcadiaeditions.orders.checkout..), the "core does not depend on messaging or HTTP" rule to its core package; all three pass
+- [x] T-01 mechanical AFK ArchitectureTest checks what this modulith is: the hexagonal and onion rules apply to the hexagonal module (com.arcadiaeditions.orders.checkout..), the "core does not depend on messaging or HTTP" rule to its core package; all three pass
       tests: ArchitectureTest, JMoleculesArchitectureTest
+      done: grok grok-4.7
 - [x] T-02 mechanical AFK Repository updateTest asserts what was persisted (flush, clear, findById) with a fixed instant instead of Instant.now() (Notification, Order, Payment fail today on nanosecond rounding)
       test data: data.sql ORD-001
       tests: NotificationRepositoryIntegrationTest, OrderRepositoryIntegrationTest, PaymentRepositoryIntegrationTest
@@ -318,7 +319,7 @@ review: [ ]
       test data: data.sql ORD-027, ORD-028
       tests: InventoryServiceTest, ReservationExpiredSchedulerTest
       blocked by: T-43
-- [ ] T-45 bounded AFK confirmStockReservation NOT_HELD branch: when any line of the order is no longer RESERVED, nothing changes and StockReservationNotHeldResult is returned, no event
+- [/] T-45 bounded AFK confirmStockReservation NOT_HELD branch: when any line of the order is no longer RESERVED, nothing changes and StockReservationNotHeldResult is returned, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:166-176, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:96-98
       test data: data.sql ORD-022
       tests: InventoryServiceTest
