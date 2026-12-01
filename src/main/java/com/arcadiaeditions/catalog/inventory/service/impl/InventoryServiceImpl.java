@@ -205,7 +205,12 @@ public class InventoryServiceImpl implements InventoryService {
         if (reservations.isEmpty()) {
             throw new java.util.NoSuchElementException("StockReservation not found for order " + input.getOrderId());
         }
-        // TODO T-45: NOT_HELD branch when some line is no longer RESERVED (the transition guard throws until then)
+        // NOT_HELD: some line is no longer RESERVED (released by the timer); checked before any change
+        if (reservations.stream().anyMatch(r -> r.getStatus() != ReservationStatus.RESERVED)) {
+            return new ConfirmStockReservationResult()
+                    .setOutcome(ConfirmStockReservationOutcome.NOT_HELD)
+                    .setNotHeld(new StockReservationNotHeldResult().setOrderId(input.getOrderId()));
+        }
         reservations.forEach(StockReservationTransitions::ensureCanConfirmStockReservation);
 
         var confirmedAt = clock.instant();
