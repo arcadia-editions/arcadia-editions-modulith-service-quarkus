@@ -1,5 +1,6 @@
 package com.arcadiaeditions.notifications.consumer.service.impl;
 
+import com.arcadiaeditions.common.BusinessIds;
 import com.arcadiaeditions.notifications.consumer.domain.*;
 import com.arcadiaeditions.notifications.consumer.domain.events.*;
 import com.arcadiaeditions.notifications.consumer.events.*;
@@ -31,6 +32,10 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
     private final EventPublisher eventPublisher;
     private final EventsMapper eventsMapper;
 
+    private final NotificationSender notificationSender;
+
+    private final Clock clock;
+
     private final Logger log = LoggerFactory.getLogger(getClass());
 
     @Inject
@@ -38,7 +43,9 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
             NotificationRepository notificationRepository,
             NotificationsConsumerServiceMapper notificationsConsumerServiceMapper,
             EventPublisher eventPublisher,
-            EventsMapper eventsMapper) {
+            EventsMapper eventsMapper,
+            NotificationSender notificationSender,
+            Clock clock) {
 
         this.notificationRepository = notificationRepository;
 
@@ -46,6 +53,8 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
 
         this.eventPublisher = eventPublisher;
         this.eventsMapper = eventsMapper;
+        this.notificationSender = notificationSender;
+        this.clock = clock;
     }
 
     @Override
@@ -53,11 +62,44 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
 
         log.debug("Request sendOrderConfirmation: {}", input);
 
+        // idempotent by orderId and type: a redelivered PaymentCaptured changes nothing and emits nothing
+        var existing =
+                notificationRepository.findByOrderIdAndType(input.getOrderId(), NotificationType.ORDER_CONFIRMATION);
+        if (existing.isPresent()) {
+            log.debug(
+                    "sendOrderConfirmation: order {} already has a confirmation ({})",
+                    input.getOrderId(),
+                    existing.get().getStatus());
+            return existing.get();
+        }
+
         var notification = notificationsConsumerServiceMapper.update(new Notification(), input);
-        // TODO: implement this method
-        // emit events
+        notification.setNotificationId(BusinessIds.notification());
+        notification.setType(NotificationType.ORDER_CONFIRMATION);
+        notification.setChannel(NotificationChannel.EMAIL);
+        notification.setRecipient(input.getCustomerEmail());
+        notification.setSubject("Order confirmed");
+        notification.setBody("Your order " + input.getOrderId() + " is confirmed.");
+        notification.setStatus(NotificationStatus.PENDING);
+        notification.setCreatedAt(Instant.now(clock));
+
+        var result = notificationSender.send(new NotificationSender.NotificationMessage(
+                notification.getNotificationId(),
+                notification.getType(),
+                notification.getChannel(),
+                notification.getRecipient(),
+                notification.getSubject(),
+                notification.getBody()));
+
+        if (!result.delivered()) {
+            // failed branch (FAILED, NotificationDeliveryFailed): T-48
+            throw new UnsupportedOperationException(
+                    "sendOrderConfirmation failed branch not implemented yet (T-48): " + result.reason());
+        }
+        notification.setStatus(NotificationStatus.SENT);
+        notification.setSentAt(Instant.now(clock));
+        notification = notificationRepository.save(notification);
         eventPublisher.onOrderConfirmationSent(eventsMapper.asOrderConfirmationSent(notification));
-        eventPublisher.onNotificationDeliveryFailed(eventsMapper.asNotificationDeliveryFailed(notification));
         return notification;
     }
 

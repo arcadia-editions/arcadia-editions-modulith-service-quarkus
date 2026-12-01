@@ -22,11 +22,19 @@ public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
     }
 
     private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
+    private final NotificationSender notificationSender =
+            new com.arcadiaeditions.notifications.consumer.sender.StandInNotificationSender();
     protected final NotificationsConsumerService notificationsConsumerService = new NotificationsConsumerServiceImpl(
             notificationRepository(),
             Mappers.getMapper(NotificationsConsumerServiceMapper.class),
             eventPublisher,
-            Mappers.getMapper(EventsMapper.class));
+            Mappers.getMapper(EventsMapper.class),
+            notificationSender,
+            clock);
+
+    public NotificationSender notificationSender() {
+        return notificationSender;
+    }
 
     public NotificationsConsumerService notificationsConsumerService() {
         return notificationsConsumerService;

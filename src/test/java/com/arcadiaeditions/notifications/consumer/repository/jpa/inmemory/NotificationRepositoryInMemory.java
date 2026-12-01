@@ -24,4 +24,11 @@ public class NotificationRepositoryInMemory extends InMemoryJpaRepository<Notifi
 
         return next;
     }
+
+    @Override
+    public java.util.Optional<Notification> findByOrderIdAndType(String orderId, NotificationType type) {
+        return entities.values().stream()
+                .filter(n -> java.util.Objects.equals(orderId, n.getOrderId()) && n.getType() == type)
+                .findFirst();
+    }
 }
