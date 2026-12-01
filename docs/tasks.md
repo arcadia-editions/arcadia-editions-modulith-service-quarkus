@@ -57,7 +57,7 @@ review: [ ]
 path: StartOrderCheckout > startOrderCheckout > reserveStock[StockReservedResult] > OrderCreated > authorizePayment[authorized]
       > PaymentAuthorized > confirmOrder[confirmed] > confirmStockReservation > OrderConfirmed > scheduleFulfillment[FulfillmentScheduled]
       > capturePayment[PaymentCaptured] > recordPaymentCaptured, sendOrderConfirmation[sent] > end completed
-review: [ ]
+review: [x] PASS on fix round (claude-opus fresh, reports/review-S1b.md; round 1 FIX reports/review-S1.md)
 
 - [x] T-06 bounded AFK reserveStock reserved branch: every line available, one RESERVED StockReservation per line (orderId, sku, quantity, reservedAt, expiresAt = reservedAt + 10 min from the Clock), InventoryPosition available moves to reserved under a pessimistic write lock (findBySku), StockReservedResult with the lines
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:101-105, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:100-134, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:139-140
@@ -392,7 +392,7 @@ review: [ ]
 ## S11 Polish
 review: [ ]
 
-- [ ] T-50 bounded AFK getOrder read side: 200 with the order (data.sql id 1), 404 when absent, 400 for an invalid id, as OrdersCheckoutApiIntegrationTest expects
+- [/] T-50 bounded AFK getOrder read side: 200 with the order (data.sql id 1), 404 when absent, 400 for an invalid id, as OrdersCheckoutApiIntegrationTest expects
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:117, ../arcadia-editions-modulith-api/orders-checkout-openapi.yml
       test data: data.sql ORD-001
       tests: OrdersCheckoutApiIntegrationTest
@@ -405,7 +405,7 @@ review: [ ]
       test data: data.sql ORD-017
       tests: OrdersCheckoutServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX T-23)
-- [ ] T-60 bounded AFK PlaceOrderFlowTest helpers: one startCheckout(customer, email, paymentMethod, sku, qty, price) and one counters(sku) used by every flow test (no copies); the decline test also asserts the end event reason PAYMENT_DECLINED and Payment attemptCount 1 (no retry); javadoc names every end covered
+- [/] T-60 bounded AFK PlaceOrderFlowTest helpers: one startCheckout(customer, email, paymentMethod, sku, qty, price) and one counters(sku) used by every flow test (no copies); the decline test also asserts the end event reason PAYMENT_DECLINED and Payment attemptCount 1 (no retry); javadoc names every end covered
       tests: PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX standards, NOTE T-25)
 - [ ] T-61 mechanical AFK Test and service dedupe: releaseStock mapper checks as one parameterized test (event -> expected reason) next to one releaseStock service test; NotificationsConsumerServiceImpl one private send(notification, ...) for the three send commands
