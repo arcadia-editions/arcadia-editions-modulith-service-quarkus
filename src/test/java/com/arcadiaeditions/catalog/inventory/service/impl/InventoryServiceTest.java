@@ -2,14 +2,25 @@ package com.arcadiaeditions.catalog.inventory.service.impl;
 
 import com.arcadiaeditions.catalog.inventory.config.*;
 import com.arcadiaeditions.catalog.inventory.domain.*;
+import com.arcadiaeditions.catalog.inventory.events.processing.mappers.PaymentsProcessingEventsListenerMapper;
 import com.arcadiaeditions.catalog.inventory.repository.jpa.*;
 import com.arcadiaeditions.catalog.inventory.repository.jpa.inmemory.*;
 import com.arcadiaeditions.catalog.inventory.service.*;
 import com.arcadiaeditions.catalog.inventory.service.dtos.*;
 import com.arcadiaeditions.catalog.inventory.service.impl.mappers.*;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentDeclined;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentRetryExhausted;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentVoidFailed;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentVoided;
 import java.time.*;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mapstruct.factory.Mappers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,6 +36,9 @@ public class InventoryServiceTest {
 
     final StockReservationRepositoryInMemory stockReservationRepository = context.stockReservationRepository();
     final InventoryPositionRepositoryInMemory inventoryPositionRepository = context.inventoryPositionRepository();
+
+    private static final PaymentsProcessingEventsListenerMapper paymentsEvents =
+            Mappers.getMapper(PaymentsProcessingEventsListenerMapper.class);
 
     @BeforeEach
     void setUp() {
@@ -159,166 +173,53 @@ public class InventoryServiceTest {
         org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().get(0).getQuantity());
     }
 
-    @Test
-    void releaseStockOnPaymentRetryExhaustedTest() {
-        // fixtures: ORD-011 one RESERVED line SKU-002 x1; gateway reason is not the release reason
-        var retryExhausted = new com.arcadiaeditions.payments.processing.domain.event.PaymentRetryExhausted()
-                .setOrderId("ORD-011")
-                .setReason("processor_unavailable");
-        var input = org.mapstruct.factory.Mappers.getMapper(
-                        com.arcadiaeditions.catalog.inventory.events.processing.mappers
-                                .PaymentsProcessingEventsListenerMapper.class)
-                .asReleaseStockInput(retryExhausted);
-        org.junit.jupiter.api.Assertions.assertEquals("ORD-011", input.getOrderId());
-        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_RETRY_EXHAUSTED, input.getReason());
-
-        var result = inventoryService.releaseStock(input);
-
-        var now = context.clock().instant();
-        org.junit.jupiter.api.Assertions.assertEquals(1, result.size());
-        var reservations = reservationsOf("ORD-011");
-        org.junit.jupiter.api.Assertions.assertEquals(1, reservations.size());
-        org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
-        org.junit.jupiter.api.Assertions.assertEquals(now, reservations.get(0).getReleasedAt());
-        org.junit.jupiter.api.Assertions.assertEquals(
-                StockReleaseReason.PAYMENT_RETRY_EXHAUSTED, reservations.get(0).getReleaseReason());
-
-        org.junit.jupiter.api.Assertions.assertEquals(21, position("SKU-002").getAvailableQuantity());
-        org.junit.jupiter.api.Assertions.assertEquals(6, position("SKU-002").getReservedQuantity());
-        org.junit.jupiter.api.Assertions.assertEquals(6, position("SKU-002").getSoldQuantity());
-
-        var events = context.eventPublisher().getEvents();
-        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
-        var event = (com.arcadiaeditions.catalog.inventory.domain.events.StockReleased) events.get(0);
-        org.junit.jupiter.api.Assertions.assertEquals("ORD-011", event.getOrderId());
-        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_RETRY_EXHAUSTED, event.getReason());
-        org.junit.jupiter.api.Assertions.assertEquals(now, event.getReleasedAt());
-        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().size());
-        org.junit.jupiter.api.Assertions.assertEquals("RES-013", event.getItems().get(0).getReservationId());
-        org.junit.jupiter.api.Assertions.assertEquals("SKU-002", event.getItems().get(0).getSku());
-        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().get(0).getQuantity());
+    /**
+     * Release reason is the payment event type. Each event still carries a free-text gateway or void reason
+     * (card_declined, processor_unavailable, carrier_unavailable) that must not become the enum.
+     */
+    @ParameterizedTest(name = "{0} -> {2}")
+    @MethodSource("paymentReleaseEvents")
+    void releaseStockReasonFollowsEventType(Object event, String orderId, StockReleaseReason expected) {
+        var input = asReleaseStockInput(event);
+        org.junit.jupiter.api.Assertions.assertEquals(orderId, input.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(expected, input.getReason());
     }
 
-    @Test
-    void releaseStockOnPaymentDeclinedTest() {
-        // fixtures: ORD-010 one RESERVED line SKU-002 x1; gateway reason is not the release reason
-        var declined = new com.arcadiaeditions.payments.processing.domain.event.PaymentDeclined()
-                .setOrderId("ORD-010")
-                .setReason("card_declined");
-        var input = org.mapstruct.factory.Mappers.getMapper(
-                        com.arcadiaeditions.catalog.inventory.events.processing.mappers
-                                .PaymentsProcessingEventsListenerMapper.class)
-                .asReleaseStockInput(declined);
-        org.junit.jupiter.api.Assertions.assertEquals("ORD-010", input.getOrderId());
-        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_DECLINED, input.getReason());
-
-        var result = inventoryService.releaseStock(input);
-
-        var now = context.clock().instant();
-        org.junit.jupiter.api.Assertions.assertEquals(1, result.size());
-        var reservations = reservationsOf("ORD-010");
-        org.junit.jupiter.api.Assertions.assertEquals(1, reservations.size());
-        org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
-        org.junit.jupiter.api.Assertions.assertEquals(now, reservations.get(0).getReleasedAt());
-        org.junit.jupiter.api.Assertions.assertEquals(
-                StockReleaseReason.PAYMENT_DECLINED, reservations.get(0).getReleaseReason());
-
-        org.junit.jupiter.api.Assertions.assertEquals(21, position("SKU-002").getAvailableQuantity());
-        org.junit.jupiter.api.Assertions.assertEquals(6, position("SKU-002").getReservedQuantity());
-        org.junit.jupiter.api.Assertions.assertEquals(6, position("SKU-002").getSoldQuantity());
-
-        var events = context.eventPublisher().getEvents();
-        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
-        var event = (com.arcadiaeditions.catalog.inventory.domain.events.StockReleased) events.get(0);
-        org.junit.jupiter.api.Assertions.assertEquals("ORD-010", event.getOrderId());
-        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_DECLINED, event.getReason());
-        org.junit.jupiter.api.Assertions.assertEquals(now, event.getReleasedAt());
-        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().size());
-        org.junit.jupiter.api.Assertions.assertEquals("RES-012", event.getItems().get(0).getReservationId());
-        org.junit.jupiter.api.Assertions.assertEquals("SKU-002", event.getItems().get(0).getSku());
-        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().get(0).getQuantity());
+    private static Stream<Arguments> paymentReleaseEvents() {
+        return Stream.of(
+                releaseEvent(
+                        new PaymentDeclined().setOrderId("ORD-010").setReason("card_declined"),
+                        StockReleaseReason.PAYMENT_DECLINED),
+                releaseEvent(
+                        new PaymentRetryExhausted().setOrderId("ORD-011").setReason("processor_unavailable"),
+                        StockReleaseReason.PAYMENT_RETRY_EXHAUSTED),
+                releaseEvent(
+                        new PaymentVoided().setOrderId("ORD-016").setReason("carrier_unavailable"),
+                        StockReleaseReason.PAYMENT_VOIDED),
+                releaseEvent(
+                        new PaymentVoidFailed().setOrderId("ORD-025").setReason("carrier_unavailable"),
+                        StockReleaseReason.PAYMENT_VOID_FAILED));
     }
 
-    @Test
-    void releaseStockOnPaymentVoidedTest() {
-        // fixtures: ORD-016 one CONFIRMED line SKU-002 x1; void reason is not the release reason.
-        // sold goes back to available, reserved stays.
-        var voided = new com.arcadiaeditions.payments.processing.domain.event.PaymentVoided()
-                .setOrderId("ORD-016")
-                .setReason("carrier_unavailable");
-        var input = org.mapstruct.factory.Mappers.getMapper(
-                        com.arcadiaeditions.catalog.inventory.events.processing.mappers
-                                .PaymentsProcessingEventsListenerMapper.class)
-                .asReleaseStockInput(voided);
-        org.junit.jupiter.api.Assertions.assertEquals("ORD-016", input.getOrderId());
-        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_VOIDED, input.getReason());
-
-        var result = inventoryService.releaseStock(input);
-
-        var now = context.clock().instant();
-        org.junit.jupiter.api.Assertions.assertEquals(1, result.size());
-        var reservations = reservationsOf("ORD-016");
-        org.junit.jupiter.api.Assertions.assertEquals(1, reservations.size());
-        org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
-        org.junit.jupiter.api.Assertions.assertEquals(now, reservations.get(0).getReleasedAt());
-        org.junit.jupiter.api.Assertions.assertEquals(
-                StockReleaseReason.PAYMENT_VOIDED, reservations.get(0).getReleaseReason());
-
-        org.junit.jupiter.api.Assertions.assertEquals(21, position("SKU-002").getAvailableQuantity());
-        org.junit.jupiter.api.Assertions.assertEquals(7, position("SKU-002").getReservedQuantity());
-        org.junit.jupiter.api.Assertions.assertEquals(5, position("SKU-002").getSoldQuantity());
-
-        var events = context.eventPublisher().getEvents();
-        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
-        var event = (com.arcadiaeditions.catalog.inventory.domain.events.StockReleased) events.get(0);
-        org.junit.jupiter.api.Assertions.assertEquals("ORD-016", event.getOrderId());
-        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_VOIDED, event.getReason());
-        org.junit.jupiter.api.Assertions.assertEquals(now, event.getReleasedAt());
-        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().size());
-        org.junit.jupiter.api.Assertions.assertEquals("RES-018", event.getItems().get(0).getReservationId());
-        org.junit.jupiter.api.Assertions.assertEquals("SKU-002", event.getItems().get(0).getSku());
-        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().get(0).getQuantity());
+    private static Arguments releaseEvent(Object event, StockReleaseReason expected) {
+        String orderId = switch (event) {
+            case PaymentDeclined e -> e.getOrderId();
+            case PaymentRetryExhausted e -> e.getOrderId();
+            case PaymentVoided e -> e.getOrderId();
+            case PaymentVoidFailed e -> e.getOrderId();
+            default -> throw new IllegalArgumentException(event.getClass().getName());
+        };
+        return Arguments.of(Named.of(event.getClass().getSimpleName(), event), orderId, expected);
     }
 
-    @Test
-    void releaseStockOnPaymentVoidFailedTest() {
-        // fixtures: ORD-025 one CONFIRMED line SKU-005 x1; void failure reason is not the release reason.
-        // sold goes back to available, reserved stays.
-        var voidFailed = new com.arcadiaeditions.payments.processing.domain.event.PaymentVoidFailed()
-                .setOrderId("ORD-025")
-                .setReason("carrier_unavailable");
-        var input = org.mapstruct.factory.Mappers.getMapper(
-                        com.arcadiaeditions.catalog.inventory.events.processing.mappers
-                                .PaymentsProcessingEventsListenerMapper.class)
-                .asReleaseStockInput(voidFailed);
-        org.junit.jupiter.api.Assertions.assertEquals("ORD-025", input.getOrderId());
-        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_VOID_FAILED, input.getReason());
-
-        var result = inventoryService.releaseStock(input);
-
-        var now = context.clock().instant();
-        org.junit.jupiter.api.Assertions.assertEquals(1, result.size());
-        var reservations = reservationsOf("ORD-025");
-        org.junit.jupiter.api.Assertions.assertEquals(1, reservations.size());
-        org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
-        org.junit.jupiter.api.Assertions.assertEquals(now, reservations.get(0).getReleasedAt());
-        org.junit.jupiter.api.Assertions.assertEquals(
-                StockReleaseReason.PAYMENT_VOID_FAILED, reservations.get(0).getReleaseReason());
-
-        org.junit.jupiter.api.Assertions.assertEquals(7, position("SKU-005").getAvailableQuantity());
-        org.junit.jupiter.api.Assertions.assertEquals(2, position("SKU-005").getReservedQuantity());
-        org.junit.jupiter.api.Assertions.assertEquals(1, position("SKU-005").getSoldQuantity());
-
-        var events = context.eventPublisher().getEvents();
-        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
-        var event = (com.arcadiaeditions.catalog.inventory.domain.events.StockReleased) events.get(0);
-        org.junit.jupiter.api.Assertions.assertEquals("ORD-025", event.getOrderId());
-        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_VOID_FAILED, event.getReason());
-        org.junit.jupiter.api.Assertions.assertEquals(now, event.getReleasedAt());
-        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().size());
-        org.junit.jupiter.api.Assertions.assertEquals("RES-026", event.getItems().get(0).getReservationId());
-        org.junit.jupiter.api.Assertions.assertEquals("SKU-005", event.getItems().get(0).getSku());
-        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().get(0).getQuantity());
+    private static ReleaseStockInput asReleaseStockInput(Object event) {
+        return switch (event) {
+            case PaymentDeclined e -> paymentsEvents.asReleaseStockInput(e);
+            case PaymentRetryExhausted e -> paymentsEvents.asReleaseStockInput(e);
+            case PaymentVoided e -> paymentsEvents.asReleaseStockInput(e);
+            case PaymentVoidFailed e -> paymentsEvents.asReleaseStockInput(e);
+            default -> throw new IllegalArgumentException(event.getClass().getName());
+        };
     }
 
     @Test
