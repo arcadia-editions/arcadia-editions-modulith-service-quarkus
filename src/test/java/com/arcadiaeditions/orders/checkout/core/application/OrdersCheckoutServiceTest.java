@@ -155,7 +155,57 @@ public class OrdersCheckoutServiceTest {
     }
 
     @Test
-    void cancelOrderTest() { // TODO: implement this test
+    void cancelOrderCreatedMovesToCancelledAndEmitsOrderCancelledTest() {
+        var order = ordersCheckoutService.cancelOrder(
+                new CancelOrderInput().setOrderId("ORD-018").setReason("PAYMENT_DECLINED"));
+
+        assertEquals(OrderStatus.CANCELLED, order.getStatus());
+        assertEquals("PAYMENT_DECLINED", order.getCancellationReason());
+        assertEquals(Instant.parse("2026-10-14T10:00:00Z"), order.getCancelledAt());
+        var saved = orderRepository.findByOrderId("ORD-018").orElseThrow();
+        assertEquals(OrderStatus.CANCELLED, saved.getStatus());
+
+        var events = context.eventPublisher().getEvents();
+        assertEquals(1, events.size());
+        var cancelled = (com.arcadiaeditions.orders.checkout.core.domain.events.OrderCancelled) events.get(0);
+        assertEquals("ORD-018", cancelled.getOrderId());
+        assertEquals("CUST-018", cancelled.getCustomerId());
+        assertEquals("customer018@example.com", cancelled.getCustomerEmail());
+        assertEquals("PAYMENT_DECLINED", cancelled.getReason());
+        assertEquals(Instant.parse("2026-10-14T10:00:00Z"), cancelled.getCancelledAt());
+    }
+
+    @Test
+    void cancelOrderConfirmedMovesToCancelledTest() {
+        var order = ordersCheckoutService.cancelOrder(
+                new CancelOrderInput().setOrderId("ORD-003").setReason("PAYMENT_VOIDED"));
+
+        assertEquals(OrderStatus.CANCELLED, order.getStatus());
+        assertEquals("PAYMENT_VOIDED", order.getCancellationReason());
+        assertEquals(1, context.eventPublisher().getEvents().size());
+    }
+
+    @Test
+    void cancelOrderRedeliveryOnCancelledIsNoOpWithoutEventTest() {
+        var before = orderRepository.findByOrderId("ORD-014").orElseThrow();
+        var reasonBefore = before.getCancellationReason();
+        var cancelledAtBefore = before.getCancelledAt();
+
+        var order = ordersCheckoutService.cancelOrder(
+                new CancelOrderInput().setOrderId("ORD-014").setReason("PAYMENT_RETRY_EXHAUSTED"));
+
+        assertEquals(OrderStatus.CANCELLED, order.getStatus());
+        assertEquals(reasonBefore, order.getCancellationReason());
+        assertEquals(cancelledAtBefore, order.getCancelledAt());
+        assertEquals(0, context.eventPublisher().getEvents().size());
+    }
+
+    @Test
+    void cancelOrderUnknownOrderNotFoundTest() {
+        assertThrows(
+                java.util.NoSuchElementException.class,
+                () -> ordersCheckoutService.cancelOrder(
+                        new CancelOrderInput().setOrderId("ORD-NOPE").setReason("PAYMENT_DECLINED")));
     }
 
     @Test
