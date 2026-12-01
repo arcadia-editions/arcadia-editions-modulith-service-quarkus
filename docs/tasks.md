@@ -159,10 +159,11 @@ review: [ ]
       tests: NotificationsConsumerServiceTest
       done: claude-sonnet sonnet
       blocked by: T-15
-- [/] T-20 bounded AFK Flow test stockGone: 409, StockUnavailableNotificationSent, no Order stored, stock counters unchanged
+- [x] T-20 bounded AFK Flow test stockGone: 409, StockUnavailableNotificationSent, no Order stored, stock counters unchanged
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:340-345
       test data: data.sql SKU-004
       tests: PlaceOrderFlowTest
+      done: claude-sonnet sonnet
       blocked by: T-16, T-18, T-19
 
 ## S3 orderCancelled by payment declined
