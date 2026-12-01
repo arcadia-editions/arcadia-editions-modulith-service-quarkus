@@ -97,7 +97,7 @@ review: [ ]
       blocked by: T-03
 - [x] T-12 bounded AFK capturePayment success branch: load by orderId, AUTHORIZED to CAPTURED through the provider port, emit PaymentCaptured with customerEmail; redelivery on CAPTURED returns it, no provider call, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:190-200, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:151-153, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:217-226
-      test data: data.sql ORD-006, ORD-001 (redelivery)
+      test data: data.sql ORD-003, ORD-001 (redelivery)
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-08
@@ -125,6 +125,16 @@ review: [ ]
       tests: PlaceOrderFlowTest
       done: claude-opus opus
       blocked by: T-05, T-10, T-12, T-14, T-15
+- [/] T-55 mechanical AFK findBySkuTest asserts what the finder returns (row found, its sku, empty for an unknown sku), not the stock counters: PlaceOrderFlowTest commits a real SKU-001 order first in the same database
+      test data: data.sql SKU-001
+      tests: InventoryPositionRepositoryIntegrationTest, PlaceOrderFlowTest
+      fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (FIX FIRST)
+- [ ] T-56 bounded AFK PlaceOrderFlowTest payment provider probe (CDI @Decorator) active only for the flow test (e.g. a QuarkusTestProfile or an alternative enabled only there), not in every @QuarkusTest
+      tests: PlaceOrderFlowTest, AsyncListenersTest, OrdersCheckoutApiIntegrationTest
+      fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (standards: PlaceOrderFlowTest.java:64-117)
+- [ ] T-57 mechanical AFK Cleanup: inventory ServicesInMemoryConfig uses common TestFlowProperties (no duplicate), reservation ids through BusinessIds (RES- prefix added there), AsyncListeners self-import removed
+      tests: InventoryServiceTest, PaymentsProcessingServiceTest, AsyncListenersTest
+      fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (standards notes)
 
 ## S2 stockGone
 path: StartOrderCheckout > startOrderCheckout > reserveStock[StockUnavailableResult] > StockUnavailable
