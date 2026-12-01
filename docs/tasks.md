@@ -27,9 +27,10 @@ review: [ ]
 
 - [ ] T-01 mechanical AFK ArchitectureTest checks what this modulith is: the hexagonal and onion rules apply to the hexagonal module (com.arcadiaeditions.orders.checkout..), the "core does not depend on messaging or HTTP" rule to its core package; all three pass
       tests: ArchitectureTest, JMoleculesArchitectureTest
-- [/] T-02 mechanical AFK Repository updateTest asserts what was persisted (flush, clear, findById) with a fixed instant instead of Instant.now() (Notification, Order, Payment fail today on nanosecond rounding)
+- [x] T-02 mechanical AFK Repository updateTest asserts what was persisted (flush, clear, findById) with a fixed instant instead of Instant.now() (Notification, Order, Payment fail today on nanosecond rounding)
       test data: data.sql ORD-001
       tests: NotificationRepositoryIntegrationTest, OrderRepositoryIntegrationTest, PaymentRepositoryIntegrationTest
+      done: grok grok-4.7
 - [x] T-03 bounded AFK Shared config: a CDI producer of java.time.Clock (system UTC; fixed at 2026-10-14T10:00:00Z in tests and in every ServicesInMemoryConfig); @ConfigMapping FlowProperties (arcadia.payments.max-attempts 3, retry backoff PT5S/PT15S, processor timeout PT30S, reservation window PT10M); business ids PREFIX-UUID (ORD-, PAY-, FUL-, NOT-) in common
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:59-69
       test data: data.sql header (fixed now)
@@ -80,7 +81,7 @@ review: [ ]
       test data: data.sql ORD-004, ORD-001 (redelivery)
       tests: FulfillmentShippingServiceTest
       blocked by: T-03
-- [ ] T-12 bounded AFK capturePayment success branch: load by orderId, AUTHORIZED to CAPTURED through the provider port, emit PaymentCaptured with customerEmail; redelivery on CAPTURED returns it, no provider call, no event
+- [/] T-12 bounded AFK capturePayment success branch: load by orderId, AUTHORIZED to CAPTURED through the provider port, emit PaymentCaptured with customerEmail; redelivery on CAPTURED returns it, no provider call, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:190-200, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:151-153, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:217-226
       test data: data.sql ORD-006, ORD-001 (redelivery)
       tests: PaymentsProcessingServiceTest
