@@ -214,7 +214,7 @@ review: [x] PASS (claude-opus, reports/review-S3.md)
 ## S4 payment retried, then completed
 path: OrderCreated > authorizePayment[failed] > PaymentFailed > retryPayment[retried] > PaymentRetried
       > reauthorizePayment[authorized] > PaymentAuthorized > ... > end completed
-review: [ ]
+review: [x] PASS (claude-opus fresh, reports/review-S4.md)
 
 - [x] T-26 bounded AFK authorizePayment failed branch: FAILED with attemptCount and failureReason (processor_unavailable, processor_timeout, processor_error), emit PaymentFailed
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:114-122, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:191-198
@@ -404,18 +404,23 @@ review: [ ]
 - [ ] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems
       tests: OrdersCheckoutApiIntegrationTest, OrdersCheckoutServiceTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S2.md (standards)
-- [/] T-59 mechanical AFK cancelOrderConfirmedMovesToCancelledTest uses a CONFIRMED fixture (ORD-017 or ORD-004), so the CONFIRMED -> CANCELLED transition is proved (ORD-003 is CREATED)
+- [x] T-59 mechanical AFK cancelOrderConfirmedMovesToCancelledTest uses a CONFIRMED fixture (ORD-017 or ORD-004), so the CONFIRMED -> CANCELLED transition is proved (ORD-003 is CREATED)
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:112-114
       test data: data.sql ORD-017
       tests: OrdersCheckoutServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX T-23)
+      done: grok grok-4.7
 - [x] T-60 bounded AFK PlaceOrderFlowTest helpers: one startCheckout(customer, email, paymentMethod, sku, qty, price) and one counters(sku) used by every flow test (no copies); the decline test also asserts the end event reason PAYMENT_DECLINED and Payment attemptCount 1 (no retry); javadoc names every end covered
       tests: PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (SHOULD FIX standards, NOTE T-25)
       done: claude-sonnet sonnet
-- [ ] T-61 mechanical AFK Test and service dedupe: releaseStock mapper checks as one parameterized test (event -> expected reason) next to one releaseStock service test; NotificationsConsumerServiceImpl one private send(notification, ...) for the three send commands
+- [/] T-61 mechanical AFK Test and service dedupe: releaseStock mapper checks as one parameterized test (event -> expected reason) next to one releaseStock service test; NotificationsConsumerServiceImpl one private send(notification, ...) for the three send commands
       tests: InventoryServiceTest, NotificationsConsumerServiceTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S3.md (NOTES standards)
+- [ ] T-62 bounded AFK S4 review: the retry flow test asserts PaymentProviderProbe.statusDuringAuthorize is AUTHORIZATION_REQUESTED (proves the commit before the provider call on a real transaction); PaymentRetryBackoff logs a scheduled task that throws; the backoff no-block assertion tolerates CI timing (no < 100 ms); PlaceOrderFlowTest javadoc lists the retry end
+      tests: PlaceOrderFlowTest, PaymentsProcessingServiceTest
+      fixes: .zenwave/handoff/place-order-flow/reports/review-S4.md (SHOULD FIX T-28, NOTES)
+      blocked by: T-31
 - [ ] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-114, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-158
       tests: ModuleBoundariesTest
