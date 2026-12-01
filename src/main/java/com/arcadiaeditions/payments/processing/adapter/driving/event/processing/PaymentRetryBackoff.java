@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The backoff before a payment reattempt (ZFL header: 5 s before attempt 2, 15 s before attempt 3; FlowProperties
@@ -18,6 +20,8 @@ import java.util.concurrent.TimeUnit;
 @ApplicationScoped
 @org.jmolecules.architecture.hexagonal.PrimaryAdapter
 public class PaymentRetryBackoff {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentRetryBackoff.class);
 
     private final FlowProperties flowProperties;
 
@@ -41,7 +45,18 @@ public class PaymentRetryBackoff {
     /** Runs {@code work} on the timer thread once the backoff before {@code attempt} has passed; returns at once. */
     public void schedule(int attempt, Runnable work) {
         var delay = before(attempt);
-        timer.schedule(work, Math.max(0, delay.toMillis()), TimeUnit.MILLISECONDS);
+        timer.schedule(logged(attempt, work), Math.max(0, delay.toMillis()), TimeUnit.MILLISECONDS);
+    }
+
+    /** A scheduled task that throws is swallowed by its ScheduledFuture: log it, so a lost retry leaves a trace. */
+    private static Runnable logged(int attempt, Runnable work) {
+        return () -> {
+            try {
+                work.run();
+            } catch (RuntimeException | Error e) {
+                log.error("payment retry scheduled before attempt {} failed", attempt, e);
+            }
+        };
     }
 
     @PreDestroy

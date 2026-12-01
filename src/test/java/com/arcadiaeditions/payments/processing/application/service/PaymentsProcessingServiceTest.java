@@ -449,7 +449,7 @@ public class PaymentsProcessingServiceTest {
         // the reauthorization is scheduled after the backoff; the caller (listener thread) returns at once
         var backoff = new com.arcadiaeditions.payments.processing.adapter.driving.event.processing.PaymentRetryBackoff(
                 com.arcadiaeditions.common.TestFlowProperties.withBackoff(
-                        Duration.ofMillis(200), Duration.ofMillis(400)));
+                        Duration.ofMillis(1000), Duration.ofMillis(2000)));
         try {
             var ran = new java.util.concurrent.CountDownLatch(1);
             var ranAt = new java.util.concurrent.atomic.AtomicLong();
@@ -463,10 +463,11 @@ public class PaymentsProcessingServiceTest {
             });
             long returnedAfter = System.nanoTime() - start;
 
-            org.junit.jupiter.api.Assertions.assertTrue(returnedAfter < Duration.ofMillis(100).toNanos());
+            // not blocked: the work has not run when schedule returns, and schedule returned before the backoff passed
             org.junit.jupiter.api.Assertions.assertEquals(1, ran.getCount());
+            org.junit.jupiter.api.Assertions.assertTrue(returnedAfter < Duration.ofMillis(1000).toNanos());
             org.junit.jupiter.api.Assertions.assertTrue(ran.await(5, java.util.concurrent.TimeUnit.SECONDS));
-            org.junit.jupiter.api.Assertions.assertTrue(ranAt.get() - start >= Duration.ofMillis(200).toNanos());
+            org.junit.jupiter.api.Assertions.assertTrue(ranAt.get() - start >= Duration.ofMillis(1000).toNanos());
             org.junit.jupiter.api.Assertions.assertNotSame(Thread.currentThread(), ranOn.get());
         } finally {
             backoff.shutdown();
