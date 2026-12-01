@@ -53,7 +53,7 @@ public class OrdersCheckoutApiController {
     }
 
     @GET
-    @Path("/orders/{id}")
+    @Path("/orders/{id: [0-9]+}")
     @Produces(MediaType.APPLICATION_JSON)
     public Response getOrder(@PathParam("id") Long id) {
         log.debug("REST request to getOrder: {}", id);
@@ -62,5 +62,14 @@ public class OrdersCheckoutApiController {
             return Response.status(200).entity(mapper.asOrderDTO(order)).build();
         }
         return Response.status(404).build();
+    }
+
+    /** A non-numeric id: Quarkus REST would answer 404 for an unconvertible Long, the contract says 400. */
+    @GET
+    @Path("/orders/{id}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getOrderInvalidId(@PathParam("id") String id) {
+        log.debug("REST request to getOrder with an invalid id: {}", id);
+        return ProblemDetail.response(Response.Status.BAD_REQUEST, "Invalid order id: " + id);
     }
 }

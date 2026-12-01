@@ -185,7 +185,7 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
          */
         @Test
         void testGetOrder_200() throws Exception {
-        var id = "";
+        var id = "1";
                 var path = "/orders/{id}";
         path = path.replace("{" + "id" + "}", id);
         var httpResponse = httpClient.send(
@@ -205,7 +205,7 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
          */
         @Test
         void testGetOrder_400() throws Exception {
-        var id = "";
+        var id = "not-a-number";
                 var path = "/orders/{id}";
         path = path.replace("{" + "id" + "}", id);
         var httpResponse = httpClient.send(
@@ -217,6 +217,24 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
             java.net.http.HttpResponse.BodyHandlers.ofString()
         );
         Assertions.assertEquals(400, httpResponse.statusCode());
+
+        }
+
+        /**
+         * Test: getOrder for an absent order.
+         */
+        @Test
+        void testGetOrder_404() throws Exception {
+        var path = "/orders/{id}".replace("{id}", "999999");
+        var httpResponse = httpClient.send(
+            java.net.http.HttpRequest.newBuilder()
+                .uri(resourceUri(endpoint, path))
+                .header("Accept", "application/json")
+                .method("GET", java.net.http.HttpRequest.BodyPublishers.noBody())
+                .build(),
+            java.net.http.HttpResponse.BodyHandlers.ofString()
+        );
+        Assertions.assertEquals(404, httpResponse.statusCode());
 
         }
 
