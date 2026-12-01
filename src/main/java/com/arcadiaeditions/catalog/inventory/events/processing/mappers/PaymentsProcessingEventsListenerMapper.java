@@ -18,7 +18,8 @@ public interface PaymentsProcessingEventsListenerMapper {
     com.arcadiaeditions.catalog.inventory.service.dtos.ReleaseStockInput asReleaseStockInput(
             com.arcadiaeditions.payments.processing.domain.event.PaymentRetryExhausted event);
 
-    /** Add `@Mapping` here when MapStruct cannot infer the conversion. */
+    /** Release reason is the event type, not the void's free-text reason. */
+    @Mapping(target = "reason", constant = "PAYMENT_VOIDED")
     com.arcadiaeditions.catalog.inventory.service.dtos.ReleaseStockInput asReleaseStockInput(
             com.arcadiaeditions.payments.processing.domain.event.PaymentVoided event);
 

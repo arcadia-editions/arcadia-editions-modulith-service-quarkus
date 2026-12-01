@@ -240,6 +240,47 @@ public class InventoryServiceTest {
     }
 
     @Test
+    void releaseStockOnPaymentVoidedTest() {
+        // fixtures: ORD-016 one CONFIRMED line SKU-002 x1; void reason is not the release reason.
+        // sold goes back to available, reserved stays.
+        var voided = new com.arcadiaeditions.payments.processing.domain.event.PaymentVoided()
+                .setOrderId("ORD-016")
+                .setReason("carrier_unavailable");
+        var input = org.mapstruct.factory.Mappers.getMapper(
+                        com.arcadiaeditions.catalog.inventory.events.processing.mappers
+                                .PaymentsProcessingEventsListenerMapper.class)
+                .asReleaseStockInput(voided);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-016", input.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_VOIDED, input.getReason());
+
+        var result = inventoryService.releaseStock(input);
+
+        var now = context.clock().instant();
+        org.junit.jupiter.api.Assertions.assertEquals(1, result.size());
+        var reservations = reservationsOf("ORD-016");
+        org.junit.jupiter.api.Assertions.assertEquals(1, reservations.size());
+        org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(now, reservations.get(0).getReleasedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                StockReleaseReason.PAYMENT_VOIDED, reservations.get(0).getReleaseReason());
+
+        org.junit.jupiter.api.Assertions.assertEquals(21, position("SKU-002").getAvailableQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(7, position("SKU-002").getReservedQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(5, position("SKU-002").getSoldQuantity());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.catalog.inventory.domain.events.StockReleased) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-016", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_VOIDED, event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(now, event.getReleasedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().size());
+        org.junit.jupiter.api.Assertions.assertEquals("RES-018", event.getItems().get(0).getReservationId());
+        org.junit.jupiter.api.Assertions.assertEquals("SKU-002", event.getItems().get(0).getSku());
+        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().get(0).getQuantity());
+    }
+
+    @Test
     void releaseStockConfirmedLinesTest() {
         // fixtures: ORD-004 CONFIRMED SKU-002 x1 and SKU-003 x1: stock leaves sold, back to available
         var before2 = position("SKU-002");
