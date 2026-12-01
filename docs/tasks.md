@@ -129,17 +129,17 @@ review: [ ]
       test data: data.sql SKU-001
       tests: InventoryPositionRepositoryIntegrationTest, PlaceOrderFlowTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (FIX FIRST)
-- [ ] T-56 bounded AFK PlaceOrderFlowTest payment provider probe (CDI @Decorator) active only for the flow test (e.g. a QuarkusTestProfile or an alternative enabled only there), not in every @QuarkusTest
+- [/] T-56 bounded AFK PlaceOrderFlowTest payment provider probe (CDI @Decorator) active only for the flow test (e.g. a QuarkusTestProfile or an alternative enabled only there), not in every @QuarkusTest
       tests: PlaceOrderFlowTest, AsyncListenersTest, OrdersCheckoutApiIntegrationTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (standards: PlaceOrderFlowTest.java:64-117)
-- [ ] T-57 mechanical AFK Cleanup: inventory ServicesInMemoryConfig uses common TestFlowProperties (no duplicate), reservation ids through BusinessIds (RES- prefix added there), AsyncListeners self-import removed
+- [/] T-57 mechanical AFK Cleanup: inventory ServicesInMemoryConfig uses common TestFlowProperties (no duplicate), reservation ids through BusinessIds (RES- prefix added there), AsyncListeners self-import removed
       tests: InventoryServiceTest, PaymentsProcessingServiceTest, AsyncListenersTest
       fixes: .zenwave/handoff/place-order-flow/reports/review-S1.md (standards notes)
 
 ## S2 stockGone
 path: StartOrderCheckout > startOrderCheckout > reserveStock[StockUnavailableResult] > StockUnavailable
       > sendStockUnavailableNotification[sent] > end stockGone
-review: [ ]
+review: [x] PASS (claude-opus, reports/review-S2.md)
 
 - [x] T-17 bounded AFK reserveStock unavailable branch: no reservation and no counter change when any line is short, StockUnavailableResult with requested and available per sku
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:95-105, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:126-134
@@ -316,10 +316,11 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-33
-- [/] T-40 mechanical AFK releaseStock on PaymentVoidFailed: releaseReason PAYMENT_VOID_FAILED
+- [x] T-40 mechanical AFK releaseStock on PaymentVoidFailed: releaseReason PAYMENT_VOID_FAILED
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
       test data: data.sql ORD-025
       tests: InventoryServiceTest
+      done: grok grok-4.7
       blocked by: T-22
 - [ ] T-41 bounded AFK Flow test orderCancelled by void refused (pm_void_fail, postal 00000): Payment VOID_FAILED, Order CANCELLED with PAYMENT_VOID_FAILED, cancellation message mentions the hold
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:236-266, ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:322-334
@@ -390,6 +391,9 @@ review: [ ]
       test data: data.sql ORD-001
       tests: OrdersCheckoutApiIntegrationTest
       blocked by: T-04
+- [ ] T-58 mechanical AFK S2 review cleanup: OrdersCheckoutApiIntegrationTest testStartOrderCheckout_409 waits with Awaitility (no hand-rolled poll loop), asserts exact quantities with SKU-004 (available 0) instead of availableQuantity <= 9, variable named for a StockUnavailable body; OrdersCheckoutServiceImpl drops the redundant event.setOrderId; PlaceOrderFlowTest javadoc names every end it covers and the stockGone test asserts unavailableItems
+      tests: OrdersCheckoutApiIntegrationTest, OrdersCheckoutServiceTest, PlaceOrderFlowTest
+      fixes: .zenwave/handoff/place-order-flow/reports/review-S2.md (standards)
 - [ ] T-51 mechanical AFK ModuleBoundariesTest (ArchUnit): each module accesses another only through its service interface, its dtos and its domain events (the @calls and @listener of the ZDLs); no module reaches into another's repository, impl or mappers
       model: ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-114, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-158
       tests: ModuleBoundariesTest
