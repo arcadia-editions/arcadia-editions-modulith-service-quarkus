@@ -6,6 +6,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * EntityManager implementation of the InventoryPosition repository port.
@@ -71,5 +72,15 @@ public class InventoryPositionRepositoryImpl implements InventoryPositionReposit
                 .setFirstResult(page * size)
                 .setMaxResults(size)
                 .getResultList();
+    }
+
+    @Override
+    public Optional<InventoryPosition> findBySku(String sku) {
+        return entityManager
+                .createQuery("from InventoryPosition where sku = :sku", InventoryPosition.class)
+                .setParameter("sku", sku)
+                .setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+                .getResultStream()
+                .findFirst();
     }
 }

@@ -25,6 +25,9 @@ import org.slf4j.LoggerFactory;
 public class InventoryServiceImpl implements InventoryService {
 
     private final StockReservationRepository stockReservationRepository;
+    private final InventoryPositionRepository inventoryPositionRepository;
+    private final Clock clock;
+    private final com.arcadiaeditions.common.FlowProperties flowProperties;
 
     private final InventoryServiceMapper inventoryServiceMapper;
 
@@ -36,11 +39,17 @@ public class InventoryServiceImpl implements InventoryService {
     @Inject
     public InventoryServiceImpl(
             StockReservationRepository stockReservationRepository,
+            InventoryPositionRepository inventoryPositionRepository,
+            Clock clock,
+            com.arcadiaeditions.common.FlowProperties flowProperties,
             InventoryServiceMapper inventoryServiceMapper,
             EventPublisher eventPublisher,
             EventsMapper eventsMapper) {
 
         this.stockReservationRepository = stockReservationRepository;
+        this.inventoryPositionRepository = inventoryPositionRepository;
+        this.clock = clock;
+        this.flowProperties = flowProperties;
 
         this.inventoryServiceMapper = inventoryServiceMapper;
 
@@ -53,9 +62,46 @@ public class InventoryServiceImpl implements InventoryService {
 
         log.debug("Request reserveStock: {}", input);
 
-        var stockReservation = inventoryServiceMapper.update(new StockReservation(), input);
-        // TODO: implement this method
-        return inventoryServiceMapper.asReserveStockResult(stockReservation);
+        // sum repeated skus, lock one position per sku in sku order (stable lock order)
+        var requested = new TreeMap<String, Integer>();
+        input.getItems().forEach(item -> requested.merge(item.getSku(), item.getQuantity(), Integer::sum));
+        var positions = new HashMap<String, InventoryPosition>();
+        for (var entry : requested.entrySet()) {
+            var position = inventoryPositionRepository.findBySku(entry.getKey());
+            if (position.isEmpty() || position.get().getAvailableQuantity() < entry.getValue()) {
+                // TODO T-17: unavailable branch (StockUnavailableResult)
+                throw new IllegalStateException("Stock unavailable for sku " + entry.getKey());
+            }
+            positions.put(entry.getKey(), position.get());
+        }
+
+        var reservedAt = clock.instant();
+        var expiresAt = reservedAt.plus(flowProperties.reservation().window());
+        var reservations = input.getItems().stream()
+                .map(item -> new StockReservation()
+                        .setReservationId("RES-" + UUID.randomUUID())
+                        .setOrderId(input.getOrderId())
+                        .setSku(item.getSku())
+                        .setQuantity(item.getQuantity())
+                        .setStatus(ReservationStatus.RESERVED)
+                        .setReservedAt(reservedAt)
+                        .setExpiresAt(expiresAt))
+                .toList();
+        requested.forEach((sku, quantity) -> {
+            var position = positions.get(sku);
+            position.setAvailableQuantity(position.getAvailableQuantity() - quantity);
+            position.setReservedQuantity(position.getReservedQuantity() + quantity);
+            inventoryPositionRepository.save(position);
+        });
+        var saved = stockReservationRepository.saveAll(reservations);
+
+        var reserved = new StockReservedResult().setOrderId(input.getOrderId()).setExpiresAt(expiresAt);
+        saved.forEach(r -> reserved.addReservations(new StockReservedLine()
+                .setReservationId(r.getReservationId())
+                .setSku(r.getSku())
+                .setQuantity(r.getQuantity())
+                .setReservedAt(r.getReservedAt())));
+        return new ReserveStockResult().setOutcome(ReserveStockOutcome.RESERVED).setReserved(reserved);
     }
 
     @Override
