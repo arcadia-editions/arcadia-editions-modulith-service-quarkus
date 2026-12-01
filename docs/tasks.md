@@ -42,6 +42,9 @@ review: [ ]
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:67-68
       tests: OrdersCheckoutApiIntegrationTest
       blocked by: T-03
+- [ ] T-52 mechanical AFK Repository updateTest for the remaining classes, as T-02: fixed instant, flush, clear, findById (StockReservation fails today on nanosecond rounding; Fulfillment and Product use Instant.now() too)
+      test data: data.sql
+      tests: StockReservationRepositoryIntegrationTest, FulfillmentRepositoryIntegrationTest, ProductRepositoryIntegrationTest
 
 ## S1 completed (tracer bullet)
 path: StartOrderCheckout > startOrderCheckout > reserveStock[StockReservedResult] > OrderCreated > authorizePayment[authorized]
@@ -66,10 +69,11 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-opus opus
       blocked by: T-03
-- [/] T-09 bounded AFK confirmStockReservation confirmed branch: the order's RESERVED reservations become CONFIRMED, InventoryPosition reserved moves to sold, emit StockReservationConfirmed, StockReservationConfirmedResult
+- [x] T-09 bounded AFK confirmStockReservation confirmed branch: the order's RESERVED reservations become CONFIRMED, InventoryPosition reserved moves to sold, emit StockReservationConfirmed, StockReservationConfirmedResult
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:166-176, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:78-98, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:162-163
       test data: data.sql ORD-003, ORD-002 (two lines)
       tests: InventoryServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-06
 - [ ] T-10 bounded AFK confirmOrder confirmed branch: load the Order by orderId, call confirmStockReservation, CREATED to CONFIRMED with confirmedAt, emit OrderConfirmed with items and shipping address; redelivery on an Order already CONFIRMED returns it, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:148-164, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:106-109, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:145-164
@@ -81,10 +85,11 @@ review: [ ]
       test data: data.sql ORD-004, ORD-001 (redelivery)
       tests: FulfillmentShippingServiceTest
       blocked by: T-03
-- [/] T-12 bounded AFK capturePayment success branch: load by orderId, AUTHORIZED to CAPTURED through the provider port, emit PaymentCaptured with customerEmail; redelivery on CAPTURED returns it, no provider call, no event
+- [x] T-12 bounded AFK capturePayment success branch: load by orderId, AUTHORIZED to CAPTURED through the provider port, emit PaymentCaptured with customerEmail; redelivery on CAPTURED returns it, no provider call, no event
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:190-200, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:151-153, ../arcadia-editions-modulith-api/payments-processing-domain-model.zdl:217-226
       test data: data.sql ORD-006, ORD-001 (redelivery)
       tests: PaymentsProcessingServiceTest
+      done: claude-sonnet sonnet
       blocked by: T-08
 - [ ] T-13 bounded AFK recordPaymentCaptured: on PaymentCaptured set Fulfillment.paymentCapturedAt (SCHEDULED, no state change, no event); null when no Fulfillment exists, no-op when already set
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:215-221, ../arcadia-editions-modulith-api/fulfillment-shipping-domain-model.zdl:105-110
@@ -96,7 +101,7 @@ review: [ ]
       test data: data.sql ORD-006, ORD-023, ORD-001
       tests: FulfillmentShippingServiceTest
       blocked by: T-13
-- [ ] T-15 advanced AFK sendOrderConfirmation sent branch: idempotent by orderId and type (an existing Notification is returned, no event), NotificationSender port with a stand-in adapter (recipient @fail.invalid fails), Notification SENT with a NOT id, emit OrderConfirmationSent
+- [/] T-15 advanced AFK sendOrderConfirmation sent branch: idempotent by orderId and type (an existing Notification is returned, no event), NotificationSender port with a stand-in adapter (recipient @fail.invalid fails), Notification SENT with a NOT id, emit OrderConfirmationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:202-213, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:86-90, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:102-110
       test data: data.sql ORD-006, ORD-001 (redelivery)
       tests: NotificationsConsumerServiceTest
@@ -112,7 +117,7 @@ path: StartOrderCheckout > startOrderCheckout > reserveStock[StockUnavailableRes
       > sendStockUnavailableNotification[sent] > end stockGone
 review: [ ]
 
-- [ ] T-17 bounded AFK reserveStock unavailable branch: no reservation and no counter change when any line is short, StockUnavailableResult with requested and available per sku
+- [/] T-17 bounded AFK reserveStock unavailable branch: no reservation and no counter change when any line is short, StockUnavailableResult with requested and available per sku
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:95-105, ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:126-134
       test data: data.sql SKU-003 (avail 2), SKU-004 (avail 0)
       tests: InventoryServiceTest
