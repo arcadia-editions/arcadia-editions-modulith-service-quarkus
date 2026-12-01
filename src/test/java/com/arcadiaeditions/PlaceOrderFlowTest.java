@@ -20,6 +20,7 @@ import com.arcadiaeditions.fulfillment.shipping.domain.FulfillmentStatus;
 import com.arcadiaeditions.fulfillment.shipping.domain.events.FulfillmentCancelled;
 import com.arcadiaeditions.notifications.consumer.domain.NotificationStatus;
 import com.arcadiaeditions.notifications.consumer.domain.NotificationType;
+import com.arcadiaeditions.notifications.consumer.domain.events.NotificationDeliveryFailed;
 import com.arcadiaeditions.notifications.consumer.domain.events.OrderCancelledNotificationSent;
 import com.arcadiaeditions.notifications.consumer.domain.events.OrderConfirmationSent;
 import com.arcadiaeditions.notifications.consumer.domain.events.StockUnavailableNotificationSent;
@@ -410,6 +411,12 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
         static final Map<String, OrderCancelledNotificationSent> orderCancelledNotificationSent =
                 new ConcurrentHashMap<>();
 
+        static final Map<String, NotificationDeliveryFailed> notificationDeliveryFailed = new ConcurrentHashMap<>();
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) NotificationDeliveryFailed event) {
+            notificationDeliveryFailed.put(event.getOrderId(), event);
+        }
+
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentFailed event) {
             paymentFailed
                     .computeIfAbsent(event.getOrderId(), k -> new java.util.concurrent.CopyOnWriteArrayList<>())
@@ -674,6 +681,46 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             return null;
         }));
         assertEquals(before, counters("SKU-002"));
+    }
+
+    /** End notificationFailed (place-order-flow.zfl:336-345): declined order, @fail.invalid recipient, the stand-in sender fails. */
+    @Test
+    void notificationFailed_orderCancelledNotificationDeliveryFails() throws Exception {
+        var before = counters("SKU-002");
+
+        var response = startCheckout(
+                "CUS-FLOW-002", "flow.nomail@fail.invalid", "pm_decline", "SKU-002", 1, new BigDecimal("29.99"));
+        assertEquals(201, response.statusCode(), response.body());
+        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.notificationDeliveryFailed.containsKey(orderId));
+        var failed = EventsRecorder.notificationDeliveryFailed.get(orderId);
+        assertEquals(NotificationType.ORDER_CANCELLED, failed.getType());
+        assertEquals("flow.nomail@fail.invalid", failed.getRecipient());
+        assertNotNull(failed.getReason());
+        assertNotNull(failed.getFailedAt());
+        assertFalse(EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            var notification = notificationRepository
+                    .findByOrderIdAndType(orderId, NotificationType.ORDER_CANCELLED)
+                    .orElseThrow();
+            assertEquals(NotificationStatus.FAILED, notification.getStatus());
+            assertNotNull(notification.getFailureReason());
+            assertNotNull(notification.getFailedAt());
+
+            var order = orderRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(OrderStatus.CANCELLED, order.getStatus());
+            assertEquals("PAYMENT_DECLINED", order.getCancellationReason());
+
+            var reservations = stockReservationRepository.findByOrderId(orderId);
+            assertEquals(1, reservations.size());
+            assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+            return null;
+        }));
+        assertEquals(before, counters("SKU-002"));
+        assertFalse(EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
     }
 
     /** End orderCancelled by fulfillment failure (place-order-flow.zfl:178-188, 236-266): postal 00000 fails carrier_unavailable. */
