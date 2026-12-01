@@ -1,6 +1,7 @@
 package com.arcadiaeditions.catalog.inventory.service.impl;
 
 import com.arcadiaeditions.catalog.inventory.domain.*;
+import com.arcadiaeditions.common.BusinessIds;
 import com.arcadiaeditions.catalog.inventory.domain.events.*;
 import com.arcadiaeditions.catalog.inventory.events.*;
 import com.arcadiaeditions.catalog.inventory.repository.jpa.*;
@@ -90,7 +91,7 @@ public class InventoryServiceImpl implements InventoryService {
         var expiresAt = reservedAt.plus(flowProperties.reservation().window());
         var reservations = input.getItems().stream()
                 .map(item -> new StockReservation()
-                        .setReservationId("RES-" + UUID.randomUUID())
+                        .setReservationId(BusinessIds.reservation())
                         .setOrderId(input.getOrderId())
                         .setSku(item.getSku())
                         .setQuantity(item.getQuantity())
