@@ -119,10 +119,11 @@ review: [ ]
       tests: NotificationsConsumerServiceTest
       done: claude-opus opus
       blocked by: T-03
-- [/] T-16 advanced AFK Flow test completed: POST start-checkout (SKU-001) to OrderConfirmationSent; the Payment passes through AUTHORIZATION_REQUESTED before AUTHORIZED, the Fulfillment records paymentCapturedAt, markReadyToShip works only after it
+- [x] T-16 advanced AFK Flow test completed: POST start-checkout (SKU-001) to OrderConfirmationSent; the Payment passes through AUTHORIZATION_REQUESTED before AUTHORIZED, the Fulfillment records paymentCapturedAt, markReadyToShip works only after it
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:336-345
       test data: data.sql SKU-001, ORD-001
       tests: PlaceOrderFlowTest
+      done: claude-opus opus
       blocked by: T-05, T-10, T-12, T-14, T-15
 
 ## S2 stockGone
@@ -136,10 +137,11 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-06
-- [/] T-18 bounded AFK startOrderCheckout unavailable branch: the Order is not persisted, emit StockUnavailable with a generated orderId as correlation id, answer 409 with the unavailable items
+- [x] T-18 bounded AFK startOrderCheckout unavailable branch: the Order is not persisted, emit StockUnavailable with a generated orderId as correlation id, answer 409 with the unavailable items
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:72-93, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:98-100, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:133-143
       test data: data.sql SKU-004, SKU-001 quantity 100
       tests: OrdersCheckoutServiceTest, OrdersCheckoutApiIntegrationTest
+      done: claude-sonnet sonnet
       blocked by: T-07, T-17
 - [x] T-19 bounded AFK sendStockUnavailableNotification sent branch: type STOCK_UNAVAILABLE with the skus, idempotent by orderId and type, emit StockUnavailableNotificationSent
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:223-234, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:92-94, ../arcadia-editions-modulith-api/notifications-consumer-domain-model.zdl:112-121
@@ -170,7 +172,7 @@ review: [ ]
       tests: InventoryServiceTest
       done: claude-sonnet sonnet
       blocked by: T-09
-- [ ] T-23 bounded AFK cancelOrder: load by orderId, CREATED or CONFIRMED to CANCELLED with cancellationReason and cancelledAt, emit OrderCancelled; no-op, no event, when already CANCELLED
+- [/] T-23 bounded AFK cancelOrder: load by orderId, CREATED or CONFIRMED to CANCELLED with cancellationReason and cancelledAt, emit OrderCancelled; no-op, no event, when already CANCELLED
       model: ../arcadia-editions-architecture/business-flows/place-order-flow.zfl:299-309, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:112-114, ../arcadia-editions-modulith-api/orders-checkout-domain-model.zdl:166-176
       test data: data.sql ORD-018, ORD-014 (already CANCELLED)
       tests: OrdersCheckoutServiceTest
@@ -186,10 +188,11 @@ review: [ ]
       test data: data.sql SKU-002
       tests: PlaceOrderFlowTest
       blocked by: T-16, T-21, T-22, T-23, T-24, T-54
-- [/] T-54 mechanical AFK releaseStock on PaymentDeclined: the inventory listener mapper (PaymentsProcessingEventsListenerMapper) sets reason PAYMENT_DECLINED from the event type, not Enum.valueOf of the free-text reason (card_declined throws today; found by T-30)
+- [x] T-54 mechanical AFK releaseStock on PaymentDeclined: the inventory listener mapper (PaymentsProcessingEventsListenerMapper) sets reason PAYMENT_DECLINED from the event type, not Enum.valueOf of the free-text reason (card_declined throws today; found by T-30)
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
       test data: data.sql ORD-010
       tests: InventoryServiceTest
+      done: grok grok-4.7
       blocked by: T-30
 
 ## S4 payment retried, then completed
@@ -255,7 +258,7 @@ review: [ ]
       tests: PaymentsProcessingServiceTest
       done: claude-sonnet sonnet
       blocked by: T-12
-- [ ] T-34 mechanical AFK releaseStock on PaymentVoided: CONFIRMED reservations released with PAYMENT_VOIDED, sold back to available
+- [/] T-34 mechanical AFK releaseStock on PaymentVoided: CONFIRMED reservations released with PAYMENT_VOIDED, sold back to available
       model: ../arcadia-editions-modulith-api/catalog-inventory-domain-model.zdl:143-148
       test data: data.sql ORD-016
       tests: InventoryServiceTest
