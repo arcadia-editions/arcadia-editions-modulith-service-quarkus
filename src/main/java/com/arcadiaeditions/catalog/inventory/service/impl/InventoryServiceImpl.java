@@ -120,20 +120,57 @@ public class InventoryServiceImpl implements InventoryService {
 
         log.debug("Request releaseStock: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the StockReservation(s) this transition applies to, e.g. by a correlation key in
-        // the input
-        java.util.List<StockReservation> stockReservations = java.util.List.of();
-        for (var existingStockReservation : stockReservations) {
-            StockReservationTransitions.ensureCanReleaseStock(existingStockReservation);
-            inventoryServiceMapper.update(existingStockReservation, input);
-            existingStockReservation.setStatus(ReservationStatus.RELEASED);
+        // only RESERVED or CONFIRMED reservations of the order; already RELEASED ones (redelivery) are left alone
+        var releasable = stockReservationRepository.findByOrderId(input.getOrderId()).stream()
+                .filter(r -> r.getStatus() == ReservationStatus.RESERVED
+                        || r.getStatus() == ReservationStatus.CONFIRMED)
+                .toList();
+        if (releasable.isEmpty()) {
+            return List.of();
         }
-        stockReservations = stockReservationRepository.saveAll(stockReservations);
-        // emit events
-        for (var eventSource : stockReservations) {
-            eventPublisher.onStockReleased(eventsMapper.asStockReleased(eventSource));
+        releasable.forEach(StockReservationTransitions::ensureCanReleaseStock);
+
+        var releasedAt = clock.instant();
+        // back to available: RESERVED leaves reserved, CONFIRMED leaves sold
+        var reservedBack = new TreeMap<String, Integer>();
+        var soldBack = new TreeMap<String, Integer>();
+        for (var reservation : releasable) {
+            var counter = reservation.getStatus() == ReservationStatus.CONFIRMED ? soldBack : reservedBack;
+            counter.merge(reservation.getSku(), reservation.getQuantity(), Integer::sum);
+            reservation
+                    .setStatus(ReservationStatus.RELEASED)
+                    .setReleasedAt(releasedAt)
+                    .setReleaseReason(input.getReason());
         }
-        return stockReservations;
+        // one position per sku, locked in sku order (stable lock order)
+        var skus = new TreeSet<String>();
+        skus.addAll(reservedBack.keySet());
+        skus.addAll(soldBack.keySet());
+        for (var sku : skus) {
+            var position = inventoryPositionRepository
+                    .findBySku(sku)
+                    .orElseThrow(() -> new java.util.NoSuchElementException(
+                            "InventoryPosition not found for sku " + sku));
+            int fromReserved = reservedBack.getOrDefault(sku, 0);
+            int fromSold = soldBack.getOrDefault(sku, 0);
+            position.setAvailableQuantity(position.getAvailableQuantity() + fromReserved + fromSold);
+            position.setReservedQuantity(position.getReservedQuantity() - fromReserved);
+            position.setSoldQuantity(position.getSoldQuantity() - fromSold);
+            inventoryPositionRepository.save(position);
+        }
+        var saved = stockReservationRepository.saveAll(releasable);
+
+        // emit events: one StockReleased per order
+        var event = new StockReleased()
+                .setOrderId(input.getOrderId())
+                .setReason(input.getReason())
+                .setReleasedAt(releasedAt);
+        saved.forEach(r -> event.addItems(new StockReleasedItem()
+                .setReservationId(r.getReservationId())
+                .setSku(r.getSku())
+                .setQuantity(r.getQuantity())));
+        eventPublisher.onStockReleased(event);
+        return saved;
     }
 
     @Override

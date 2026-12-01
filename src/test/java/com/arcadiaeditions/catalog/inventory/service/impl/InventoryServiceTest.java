@@ -129,7 +129,99 @@ public class InventoryServiceTest {
     }
 
     @Test
-    void releaseStockTest() { // TODO: implement this test
+    void releaseStockTest() {
+        // fixtures: ORD-010 one RESERVED line SKU-002 x1; SKU-002 available 20, reserved 7, sold 6
+        var result = inventoryService.releaseStock(
+                new ReleaseStockInput().setOrderId("ORD-010").setReason(StockReleaseReason.PAYMENT_DECLINED));
+
+        var now = context.clock().instant();
+        org.junit.jupiter.api.Assertions.assertEquals(1, result.size());
+        var reservations = reservationsOf("ORD-010");
+        org.junit.jupiter.api.Assertions.assertEquals(1, reservations.size());
+        org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(now, reservations.get(0).getReleasedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                StockReleaseReason.PAYMENT_DECLINED, reservations.get(0).getReleaseReason());
+
+        org.junit.jupiter.api.Assertions.assertEquals(21, position("SKU-002").getAvailableQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(6, position("SKU-002").getReservedQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(6, position("SKU-002").getSoldQuantity());
+
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.catalog.inventory.domain.events.StockReleased) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-010", event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_DECLINED, event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(now, event.getReleasedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().size());
+        org.junit.jupiter.api.Assertions.assertEquals("RES-012", event.getItems().get(0).getReservationId());
+        org.junit.jupiter.api.Assertions.assertEquals("SKU-002", event.getItems().get(0).getSku());
+        org.junit.jupiter.api.Assertions.assertEquals(1, event.getItems().get(0).getQuantity());
+    }
+
+    @Test
+    void releaseStockConfirmedLinesTest() {
+        // fixtures: ORD-004 CONFIRMED SKU-002 x1 and SKU-003 x1: stock leaves sold, back to available
+        var before2 = position("SKU-002");
+        var avail2 = before2.getAvailableQuantity();
+        var reserved2 = before2.getReservedQuantity();
+        var sold2 = before2.getSoldQuantity();
+        var before3 = position("SKU-003");
+        var avail3 = before3.getAvailableQuantity();
+        var reserved3 = before3.getReservedQuantity();
+        var sold3 = before3.getSoldQuantity();
+
+        var result = inventoryService.releaseStock(
+                new ReleaseStockInput().setOrderId("ORD-004").setReason(StockReleaseReason.PAYMENT_DECLINED));
+
+        org.junit.jupiter.api.Assertions.assertEquals(2, result.size());
+        for (var r : reservationsOf("ORD-004")) {
+            org.junit.jupiter.api.Assertions.assertEquals(ReservationStatus.RELEASED, r.getStatus());
+            org.junit.jupiter.api.Assertions.assertEquals(StockReleaseReason.PAYMENT_DECLINED, r.getReleaseReason());
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(avail2 + 1, position("SKU-002").getAvailableQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(reserved2, position("SKU-002").getReservedQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(sold2 - 1, position("SKU-002").getSoldQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(avail3 + 1, position("SKU-003").getAvailableQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(reserved3, position("SKU-003").getReservedQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(sold3 - 1, position("SKU-003").getSoldQuantity());
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                2,
+                ((com.arcadiaeditions.catalog.inventory.domain.events.StockReleased) events.get(0))
+                        .getItems()
+                        .size());
+    }
+
+    @Test
+    void releaseStockAlreadyReleasedTest() {
+        // fixtures: ORD-018 already RELEASED (reason differs from the input): no-op, no event
+        var before = position("SKU-002").getAvailableQuantity();
+        var releasedAt = reservationsOf("ORD-018").get(0).getReleasedAt();
+
+        var result = inventoryService.releaseStock(
+                new ReleaseStockInput().setOrderId("ORD-018").setReason(StockReleaseReason.PAYMENT_VOIDED));
+
+        org.junit.jupiter.api.Assertions.assertTrue(result.isEmpty());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+        org.junit.jupiter.api.Assertions.assertEquals(before, position("SKU-002").getAvailableQuantity());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                releasedAt, reservationsOf("ORD-018").get(0).getReleasedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                StockReleaseReason.PAYMENT_DECLINED,
+                reservationsOf("ORD-018").get(0).getReleaseReason());
+    }
+
+    @Test
+    void releaseStockTwiceTest() {
+        var input = new ReleaseStockInput().setOrderId("ORD-010").setReason(StockReleaseReason.PAYMENT_DECLINED);
+        inventoryService.releaseStock(input);
+        var second = inventoryService.releaseStock(input);
+
+        org.junit.jupiter.api.Assertions.assertTrue(second.isEmpty());
+        org.junit.jupiter.api.Assertions.assertEquals(1, context.eventPublisher().getEvents().size());
+        org.junit.jupiter.api.Assertions.assertEquals(21, position("SKU-002").getAvailableQuantity());
     }
 
     @Test
