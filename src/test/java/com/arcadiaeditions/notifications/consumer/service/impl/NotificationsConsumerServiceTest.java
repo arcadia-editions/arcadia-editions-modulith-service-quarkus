@@ -267,4 +267,71 @@ public class NotificationsConsumerServiceTest {
         org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.SENT, notification.getStatus());
         org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
     }
+
+    private com.arcadiaeditions.notifications.consumer.domain.events.NotificationDeliveryFailed assertFailed(
+            Notification notification, NotificationType type, String orderId, String customerId, String recipient) {
+        org.junit.jupiter.api.Assertions.assertNotNull(notification.getId());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.FAILED, notification.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(type, notification.getType());
+        org.junit.jupiter.api.Assertions.assertEquals("mailbox_unavailable", notification.getFailureReason());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                Instant.parse("2026-10-14T10:00:00Z"), notification.getFailedAt());
+        org.junit.jupiter.api.Assertions.assertNull(notification.getSentAt());
+        var events = context.eventPublisher().getEvents();
+        org.junit.jupiter.api.Assertions.assertEquals(1, events.size());
+        var event = (com.arcadiaeditions.notifications.consumer.domain.events.NotificationDeliveryFailed) events.get(0);
+        org.junit.jupiter.api.Assertions.assertEquals(notification.getNotificationId(), event.getNotificationId());
+        org.junit.jupiter.api.Assertions.assertEquals(orderId, event.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals(customerId, event.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(type, event.getType());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationChannel.EMAIL, event.getChannel());
+        org.junit.jupiter.api.Assertions.assertEquals(recipient, event.getRecipient());
+        org.junit.jupiter.api.Assertions.assertEquals("mailbox_unavailable", event.getReason());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-10-14T10:00:00Z"), event.getFailedAt());
+        return event;
+    }
+
+    @Test
+    void sendOrderConfirmationDeliveryFailedTest() {
+        var notification = notificationsConsumerService.sendOrderConfirmation(
+                confirmationInput("ORD-006", "CUST-006", "customer006@fail.invalid"));
+
+        assertFailed(
+                notification, NotificationType.ORDER_CONFIRMATION, "ORD-006", "CUST-006", "customer006@fail.invalid");
+        var saved = notificationRepository.findAll().stream()
+                .filter(n -> "ORD-006".equals(n.getOrderId()))
+                .toList();
+        org.junit.jupiter.api.Assertions.assertEquals(1, saved.size());
+        org.junit.jupiter.api.Assertions.assertSame(saved.get(0), notification);
+    }
+
+    @Test
+    void sendStockUnavailableNotificationDeliveryFailedTest() {
+        var notification = notificationsConsumerService.sendStockUnavailableNotification(
+                stockInput("ORD-006", "CUST-006", "customer006@fail.invalid", "SKU-004", "SKU-003"));
+
+        var event = assertFailed(
+                notification, NotificationType.STOCK_UNAVAILABLE, "ORD-006", "CUST-006", "customer006@fail.invalid");
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("SKU-004", "SKU-003"), event.getSkus());
+    }
+
+    @Test
+    void sendOrderCancelledNotificationDeliveryFailedTest() {
+        var notification = notificationsConsumerService.sendOrderCancelledNotification(
+                cancelledInput("ORD-018", "CUST-018", "customer018@fail.invalid", "PAYMENT_DECLINED"));
+
+        assertFailed(
+                notification, NotificationType.ORDER_CANCELLED, "ORD-018", "CUST-018", "customer018@fail.invalid");
+    }
+
+    @Test
+    void sendOrderCancelledNotificationFailedRedeliveryIsNoOpTest() {
+        // ORD-015 (data/jpa/Notification/4.json): ORDER_CANCELLED NOT-004 already FAILED; redelivered -> unchanged, no event
+        var notification = notificationsConsumerService.sendOrderCancelledNotification(
+                cancelledInput("ORD-015", "CUST-015", "customer015@fail.invalid", "PAYMENT_RETRY_EXHAUSTED"));
+
+        org.junit.jupiter.api.Assertions.assertEquals("NOT-004", notification.getNotificationId());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.FAILED, notification.getStatus());
+        org.junit.jupiter.api.Assertions.assertTrue(context.eventPublisher().getEvents().isEmpty());
+    }
 }

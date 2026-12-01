@@ -92,9 +92,7 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
                 notification.getBody()));
 
         if (!result.delivered()) {
-            // failed branch (FAILED, NotificationDeliveryFailed): T-48
-            throw new UnsupportedOperationException(
-                    "sendOrderConfirmation failed branch not implemented yet (T-48): " + result.reason());
+            return failDelivery(notification, result.reason());
         }
         notification.setStatus(NotificationStatus.SENT);
         notification.setSentAt(Instant.now(clock));
@@ -143,9 +141,7 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
                 notification.getBody()));
 
         if (!result.delivered()) {
-            // failed branch (FAILED, NotificationDeliveryFailed): T-48
-            throw new UnsupportedOperationException(
-                    "sendStockUnavailableNotification failed branch not implemented yet (T-48): " + result.reason());
+            return failDelivery(notification, result.reason());
         }
         notification.setStatus(NotificationStatus.SENT);
         notification.setSentAt(Instant.now(clock));
@@ -194,9 +190,7 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
                 notification.getBody()));
 
         if (!result.delivered()) {
-            // failed branch (FAILED, NotificationDeliveryFailed): T-48
-            throw new UnsupportedOperationException(
-                    "sendOrderCancelledNotification failed branch not implemented yet (T-48): " + result.reason());
+            return failDelivery(notification, result.reason());
         }
         notification.setStatus(NotificationStatus.SENT);
         notification.setSentAt(Instant.now(clock));
@@ -205,6 +199,16 @@ public class NotificationsConsumerServiceImpl implements NotificationsConsumerSe
         var event = eventsMapper.asOrderCancelledNotificationSent(notification);
         event.setReason(input.getReason());
         eventPublisher.onOrderCancelledNotificationSent(event);
+        return notification;
+    }
+
+    /** The sender failed: Notification FAILED with failureReason, one NotificationDeliveryFailed with the type. */
+    private Notification failDelivery(Notification notification, String reason) {
+        notification.setStatus(NotificationStatus.FAILED);
+        notification.setFailedAt(Instant.now(clock));
+        notification.setFailureReason(reason);
+        notification = notificationRepository.save(notification);
+        eventPublisher.onNotificationDeliveryFailed(eventsMapper.asNotificationDeliveryFailed(notification));
         return notification;
     }
 }
