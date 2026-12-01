@@ -31,6 +31,7 @@ import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptureFailed
 import com.arcadiaeditions.payments.processing.domain.event.PaymentCaptured;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentFailed;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentRetried;
+import com.arcadiaeditions.payments.processing.domain.event.PaymentVoidFailed;
 import com.arcadiaeditions.payments.processing.domain.event.PaymentVoided;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -170,6 +171,7 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
         static final Map<String, PaymentCaptureFailed> paymentCaptureFailed = new ConcurrentHashMap<>();
         static final Map<String, PaymentVoided> paymentVoided = new ConcurrentHashMap<>();
+        static final Map<String, PaymentVoidFailed> paymentVoidFailed = new ConcurrentHashMap<>();
         static final Map<String, FulfillmentCancelled> fulfillmentCancelled = new ConcurrentHashMap<>();
         static final Map<String, StockReleased> stockReleased = new ConcurrentHashMap<>();
         static final Map<String, OrderCancelledNotificationSent> orderCancelledNotificationSent =
@@ -193,6 +195,10 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentVoided event) {
             paymentVoided.put(event.getOrderId(), event);
+        }
+
+        void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) PaymentVoidFailed event) {
+            paymentVoidFailed.put(event.getOrderId(), event);
         }
 
         void on(@Observes(during = TransactionPhase.AFTER_SUCCESS) FulfillmentCancelled event) {
@@ -452,6 +458,59 @@ class PlaceOrderFlowTest extends BaseQuarkusHttpTest {
             return null;
         }));
         assertEquals(before, counters("SKU-002"));
+    }
+
+    /** End orderCancelled by void refused (place-order-flow.zfl:236-266, 322-334): pm_void_fail, postal 00000; the hold may still show. */
+    @Test
+    void orderCancelled_startCheckoutWithVoidRefused() throws Exception {
+        var before = counters("SKU-005");
+
+        var response = startCheckout(
+                "CUS-FLOW-008",
+                "flow.voidfailed@example.com",
+                "pm_void_fail",
+                "SKU-005",
+                1,
+                new BigDecimal("29.99"),
+                "00000");
+        assertEquals(201, response.statusCode(), response.body());
+        var orderId = objectMapper.readTree(response.body()).path("orderId").asText();
+
+        await().atMost(Duration.ofSeconds(30))
+                .until(() -> EventsRecorder.orderCancelledNotificationSent.containsKey(orderId));
+        assertNotNull(EventsRecorder.paymentVoidFailed.get(orderId), "PaymentVoidFailed");
+        assertNull(EventsRecorder.paymentVoided.get(orderId));
+        var sent = EventsRecorder.orderCancelledNotificationSent.get(orderId);
+        assertEquals("flow.voidfailed@example.com", sent.getRecipient());
+        assertEquals("PAYMENT_VOID_FAILED", sent.getReason());
+
+        var released = EventsRecorder.stockReleased.get(orderId);
+        assertNotNull(released, "StockReleased");
+        assertEquals(StockReleaseReason.PAYMENT_VOID_FAILED, released.getReason());
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> inNewTransaction(() -> {
+            var fulfillment = fulfillmentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(FulfillmentStatus.FAILED, fulfillment.getStatus());
+
+            var payment = paymentRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(PaymentStatus.VOID_FAILED, payment.getStatus());
+
+            var reservations = stockReservationRepository.findByOrderId(orderId);
+            assertEquals(1, reservations.size());
+            assertEquals(ReservationStatus.RELEASED, reservations.get(0).getStatus());
+
+            var order = orderRepository.findByOrderId(orderId).orElseThrow();
+            assertEquals(OrderStatus.CANCELLED, order.getStatus());
+            assertEquals("PAYMENT_VOID_FAILED", order.getCancellationReason());
+
+            var notification = notificationRepository
+                    .findByOrderIdAndType(orderId, NotificationType.ORDER_CANCELLED)
+                    .orElseThrow();
+            assertEquals(NotificationStatus.SENT, notification.getStatus());
+            assertTrue(notification.getBody().toLowerCase().contains("hold"), notification.getBody());
+            return null;
+        }));
+        assertEquals(before, counters("SKU-005"));
     }
 
     /** End orderCancelled by capture failure (place-order-flow.zfl:190-200, 311-320): pm_capture_fail authorizes, then refuses the capture. */
