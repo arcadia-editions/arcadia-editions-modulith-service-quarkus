@@ -49,9 +49,10 @@ review: [ ]
       test data: data.sql
       tests: StockReservationRepositoryIntegrationTest, FulfillmentRepositoryIntegrationTest, ProductRepositoryIntegrationTest
       done: grok grok-4.7
-- [/] T-53 mechanical HITL (approved by the person 2026-12-02) In-memory repository twins number new rows after the highest fixture id (today InMemoryJpaRepository.newId starts at 1, so the first entity a *ServiceTest saves overwrites fixture row 1, e.g. NOT-001); protected files: needs the person's OK; then restore the row-count assertion T-15 dropped from sendOrderConfirmationTest
+- [x] T-53 mechanical HITL (approved by the person 2026-12-02) In-memory repository twins number new rows after the highest fixture id (today InMemoryJpaRepository.newId starts at 1, so the first entity a *ServiceTest saves overwrites fixture row 1, e.g. NOT-001); protected files: needs the person's OK; then restore the row-count assertion T-15 dropped from sendOrderConfirmationTest
       test data: data/jpa/*/1.json
       tests: InventoryServiceTest, PaymentsProcessingServiceTest, OrdersCheckoutServiceTest, FulfillmentShippingServiceTest, NotificationsConsumerServiceTest
+      done: grok grok-4.7
 
 ## S1 completed (tracer bullet)
 path: StartOrderCheckout > startOrderCheckout > reserveStock[StockReservedResult] > OrderCreated > authorizePayment[authorized]
