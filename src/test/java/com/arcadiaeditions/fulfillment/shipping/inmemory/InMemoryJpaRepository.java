@@ -15,11 +15,37 @@ public abstract class InMemoryJpaRepository<T, ID> {
     public T save(T entity) {
         var id = idOf(entity);
         if (id == null) {
-            id = newId();
+            id = allocateId();
             setId(entity, id);
         }
         entities.put(id, entity);
         return entity;
+    }
+
+    /**
+     * A new row must not reuse a stored Long id. Fixture loads keep their ids, and the subclass sequence
+     * starts at 1, so the first generated id would otherwise overwrite fixture row 1.
+     */
+    @SuppressWarnings("unchecked")
+    private ID allocateId() {
+        ID candidate = newId();
+        if (!(candidate instanceof Long longId)) {
+            return candidate;
+        }
+        long highest = 0L;
+        for (ID existing : entities.keySet()) {
+            if (existing instanceof Long existingId && existingId > highest) {
+                highest = existingId;
+            }
+        }
+        if (longId > highest && !entities.containsKey(candidate)) {
+            return candidate;
+        }
+        long assigned = highest + 1L;
+        while (entities.containsKey(assigned)) {
+            assigned++;
+        }
+        return (ID) Long.valueOf(assigned);
     }
 
     public List<T> saveAll(List<T> values) {

@@ -1,5 +1,7 @@
 package com.arcadiaeditions.orders.checkout.adapters.web;
 
+import static org.awaitility.Awaitility.await;
+
 import io.quarkus.test.common.http.TestHTTPEndpoint;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -22,6 +24,12 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
     @TestHTTPResource
     URI endpoint;
 
+    @jakarta.inject.Inject
+    com.arcadiaeditions.orders.checkout.core.outbound.jpa.OrderRepository orderRepository;
+
+    @jakarta.inject.Inject
+    com.arcadiaeditions.notifications.consumer.repository.jpa.NotificationRepository notificationRepository;
+
 
 
         /**
@@ -34,10 +42,10 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
               "customerId" : "customerId-agcofhzocmx1blz",
               "customerEmail" : "javier.shanahan@hotmail.co",
               "paymentMethodId" : "paymentMethodId-d2ofoei",
-              "currency" : "currency-w7nl8p4fdf2q4gva",
+              "currency" : "EUR",
               "items" : [ {
-                "sku" : "sku-aaauz3s0edk69nkjte",
-                "quantity" : 73,
+                "sku" : "SKU-001",
+                "quantity" : 1,
                 "unitPrice" : 95
               } ],
               "shippingAddress" : {
@@ -47,7 +55,7 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
                 "city" : "Cherritown",
                 "region" : "region-pv02p48objhf77dgo4p",
                 "postalCode" : "postalCode-tmdydadnkx0wf7t",
-                "country" : "Guinea-Bissau"
+                "country" : "ES"
               }
             }
         """;
@@ -113,27 +121,26 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
         void testStartOrderCheckout_409() throws Exception {
         var requestBody = """
             {
-              "customerId" : "customerId-4eai42",
-              "customerEmail" : "timika.swaniawski@gmail.co",
-              "paymentMethodId" : "paymentMethodId-2fla9urriu",
-              "currency" : "currency-ecl1jpr84zb9dsyvo",
+              "customerId" : "CUS-409",
+              "customerEmail" : "stock.unavailable@example.com",
+              "paymentMethodId" : "pm_ok",
+              "currency" : "EUR",
               "items" : [ {
-                "sku" : "sku-w1r2oemfbhie7ui7b",
-                "quantity" : 97,
+                "sku" : "SKU-004",
+                "quantity" : 100,
                 "unitPrice" : 28
               } ],
               "shippingAddress" : {
-                "name" : "name-sj0hsak4mxma07sb09ewf",
-                "line1" : "line1-jmdn0scpk9",
-                "line2" : "line2-t71b50cth",
-                "city" : "West Nada",
-                "region" : "region-oyqn93aubawsc9lcy23",
-                "postalCode" : "postalCode-skxawm30428mq31",
-                "country" : "Kiribati"
+                "name" : "Ada",
+                "line1" : "Calle 1",
+                "city" : "Madrid",
+                "postalCode" : "28001",
+                "country" : "ES"
               }
             }
         """;
-                var path = "/orders/start-checkout";
+        var path = "/orders/start-checkout";
+        var ordersBefore = orderRepository.findAll().size();
         var httpResponse = httpClient.send(
             java.net.http.HttpRequest.newBuilder()
                 .uri(resourceUri(endpoint, path))
@@ -144,7 +151,28 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
             java.net.http.HttpResponse.BodyHandlers.ofString()
         );
         Assertions.assertEquals(409, httpResponse.statusCode());
+        Assertions.assertTrue(httpResponse.headers().firstValue("Content-Type").orElse("").startsWith("application/json"));
+        var stockUnavailable = new com.fasterxml.jackson.databind.ObjectMapper().readTree(httpResponse.body());
+        Assertions.assertEquals(2, stockUnavailable.size());
+        var orderId = stockUnavailable.get("orderId").asText();
+        Assertions.assertTrue(orderId.startsWith("ORD-"));
+        Assertions.assertEquals(1, stockUnavailable.get("unavailableItems").size());
+        var item = stockUnavailable.get("unavailableItems").get(0);
+        Assertions.assertEquals("SKU-004", item.get("sku").asText());
+        Assertions.assertEquals(3, item.size());
+        Assertions.assertEquals(100, item.get("requestedQuantity").asInt());
+        Assertions.assertEquals(0, item.get("availableQuantity").asInt());
 
+        // nothing persisted
+        Assertions.assertEquals(ordersBefore, orderRepository.findAll().size());
+
+        // StockUnavailable still reaches the notification listener: the transaction committed (no rollback)
+        var notification = await().atMost(java.time.Duration.ofSeconds(10))
+            .until(() -> io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(
+                () -> notificationRepository.findByOrderIdAndType(
+                    orderId, com.arcadiaeditions.notifications.consumer.domain.NotificationType.STOCK_UNAVAILABLE)),
+                java.util.Optional::isPresent);
+        Assertions.assertEquals("stock.unavailable@example.com", notification.get().getRecipient());
         }
 
         /**
@@ -152,7 +180,7 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
          */
         @Test
         void testGetOrder_200() throws Exception {
-        var id = "";
+        var id = "1";
                 var path = "/orders/{id}";
         path = path.replace("{" + "id" + "}", id);
         var httpResponse = httpClient.send(
@@ -172,7 +200,7 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
          */
         @Test
         void testGetOrder_400() throws Exception {
-        var id = "";
+        var id = "not-a-number";
                 var path = "/orders/{id}";
         path = path.replace("{" + "id" + "}", id);
         var httpResponse = httpClient.send(
@@ -184,6 +212,24 @@ public class OrdersCheckoutApiIntegrationTest extends BaseQuarkusHttpTest {
             java.net.http.HttpResponse.BodyHandlers.ofString()
         );
         Assertions.assertEquals(400, httpResponse.statusCode());
+
+        }
+
+        /**
+         * Test: getOrder for an absent order.
+         */
+        @Test
+        void testGetOrder_404() throws Exception {
+        var path = "/orders/{id}".replace("{id}", "999999");
+        var httpResponse = httpClient.send(
+            java.net.http.HttpRequest.newBuilder()
+                .uri(resourceUri(endpoint, path))
+                .header("Accept", "application/json")
+                .method("GET", java.net.http.HttpRequest.BodyPublishers.noBody())
+                .build(),
+            java.net.http.HttpResponse.BodyHandlers.ofString()
+        );
+        Assertions.assertEquals(404, httpResponse.statusCode());
 
         }
 

@@ -24,4 +24,11 @@ public class FulfillmentRepositoryInMemory extends InMemoryJpaRepository<Fulfill
 
         return next;
     }
+
+    @Override
+    public java.util.Optional<Fulfillment> findByOrderId(String orderId) {
+        return entities.values().stream()
+                .filter(f -> java.util.Objects.equals(orderId, f.getOrderId()))
+                .findFirst();
+    }
 }

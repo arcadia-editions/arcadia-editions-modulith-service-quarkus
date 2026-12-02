@@ -7,6 +7,13 @@ import com.arcadiaeditions.orders.checkout.core.inbound.*;
 import com.arcadiaeditions.orders.checkout.core.inbound.dtos.*;
 import com.arcadiaeditions.orders.checkout.core.outbound.events.*;
 import com.arcadiaeditions.orders.checkout.core.outbound.jpa.*;
+import com.arcadiaeditions.catalog.inventory.service.InventoryService;
+import com.arcadiaeditions.catalog.inventory.service.dtos.ReserveStockInput;
+import com.arcadiaeditions.catalog.inventory.service.dtos.ReserveStockItemInput;
+import com.arcadiaeditions.catalog.inventory.domain.ReserveStockOutcome;
+import com.arcadiaeditions.catalog.inventory.domain.ConfirmStockReservationOutcome;
+import com.arcadiaeditions.catalog.inventory.service.dtos.ConfirmStockReservationInput;
+import com.arcadiaeditions.common.BusinessIds;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -31,6 +38,9 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
     private final EventPublisher eventPublisher;
     private final EventsMapper eventsMapper;
 
+    private final InventoryService inventoryService;
+    private final Clock clock;
+
     private final Logger log = LoggerFactory.getLogger(getClass());
 
     @Inject
@@ -38,7 +48,9 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
             OrderRepository orderRepository,
             OrdersCheckoutServiceMapper ordersCheckoutServiceMapper,
             EventPublisher eventPublisher,
-            EventsMapper eventsMapper) {
+            EventsMapper eventsMapper,
+            InventoryService inventoryService,
+            Clock clock) {
 
         this.orderRepository = orderRepository;
 
@@ -46,42 +58,76 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
 
         this.eventPublisher = eventPublisher;
         this.eventsMapper = eventsMapper;
+        this.inventoryService = inventoryService;
+        this.clock = clock;
     }
 
     @Override
+    // no rollback on StockUnavailable: the transaction must commit for the AFTER_SUCCESS observers of the event
+    @Transactional(dontRollbackOn = StockUnavailableException.class)
     public Order startOrderCheckout(StartOrderCheckoutInput input) {
-        // TODO: call CatalogInventoryZdl InventoryService.reserveStock(ReserveStockInput) -> ReserveStockResult
-
         log.debug("Request startOrderCheckout: {}", input);
 
+        var orderId = BusinessIds.order();
+        var reserveStockInput = new ReserveStockInput().setOrderId(orderId);
+        input.getItems()
+                .forEach(item -> reserveStockInput.addItems(
+                        new ReserveStockItemInput().setSku(item.getSku()).setQuantity(item.getQuantity())));
+        var result = inventoryService.reserveStock(reserveStockInput);
+        if (result.getOutcome() != ReserveStockOutcome.RESERVED) {
+            // nothing persisted; the mapper carries the generated orderId (result.orderId) as correlation id
+            var event = eventsMapper.asStockUnavailable(input, result.getUnavailable());
+            eventPublisher.onStockUnavailable(event);
+            throw new StockUnavailableException(event);
+        }
+
         var order = ordersCheckoutServiceMapper.update(new Order(), input);
-        // TODO: implement this method
-        // emit events
-        eventPublisher.onOrderCreated(eventsMapper.asOrderCreated(order));
-        eventPublisher.onStockUnavailable(eventsMapper.asStockUnavailable(order));
-        return order;
+        order.setOrderId(orderId);
+        order.setStatus(OrderStatus.CREATED);
+        order.setTotalAmount(input.getItems().stream()
+                .map(item -> item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        order.setCreatedAt(Instant.now(clock));
+        var saved = orderRepository.save(order);
+        eventPublisher.onOrderCreated(eventsMapper.asOrderCreated(saved));
+        return saved;
     }
 
     @Override
     public Order confirmOrder(ConfirmOrderInput input) {
-        // TODO: call CatalogInventoryZdl InventoryService.confirmStockReservation(ConfirmStockReservationInput) ->
-        // ConfirmStockReservationResult
-        //       then emit one of: StockReservationConfirmed
 
         log.debug("Request confirmOrder: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the Order this transition applies to, e.g. by a correlation key in the input
-        Order foundOrder = java.util.List.<Order>of().stream()
-                .findFirst()
+        Order foundOrder = orderRepository
+                .findByOrderId(input.getOrderId())
                 .orElseThrow(() -> new java.util.NoSuchElementException("Order not found"));
+        if (foundOrder.getStatus() == OrderStatus.CONFIRMED) {
+            // redelivery: no-op, no event
+            return foundOrder;
+        }
+        if (foundOrder.getStatus() == OrderStatus.CANCELLED) {
+            rejectConfirmation(foundOrder, "ORDER_CANCELLED");
+            return foundOrder;
+        }
         OrderTransitions.ensureCanConfirmOrder(foundOrder);
-        ordersCheckoutServiceMapper.update(foundOrder, input);
+        var result = inventoryService.confirmStockReservation(
+                new ConfirmStockReservationInput().setOrderId(foundOrder.getOrderId()));
+        if (result.getOutcome() != ConfirmStockReservationOutcome.CONFIRMED) {
+            rejectConfirmation(foundOrder, "STOCK_NOT_HELD");
+            return foundOrder;
+        }
         foundOrder.setStatus(OrderStatus.CONFIRMED);
+        foundOrder.setConfirmedAt(Instant.now(clock));
         var saved = orderRepository.save(foundOrder);
-        // emit events
         eventPublisher.onOrderConfirmed(eventsMapper.asOrderConfirmed(saved));
-        eventPublisher.onOrderConfirmationRejected(eventsMapper.asOrderConfirmationRejected(saved));
         return saved;
+    }
+
+    private void rejectConfirmation(Order order, String reason) {
+        var event = eventsMapper.asOrderConfirmationRejected(order);
+        event.setReason(reason);
+        event.setRejectedAt(Instant.now(clock));
+        eventPublisher.onOrderConfirmationRejected(event);
     }
 
     @Override
@@ -89,13 +135,17 @@ public class OrdersCheckoutServiceImpl implements OrdersCheckoutService {
 
         log.debug("Request cancelOrder: {}", input);
 
-        // TODO CUSTOM_REQUIRED: load the Order this transition applies to, e.g. by a correlation key in the input
-        Order foundOrder = java.util.List.<Order>of().stream()
-                .findFirst()
+        Order foundOrder = orderRepository
+                .findByOrderId(input.getOrderId())
                 .orElseThrow(() -> new java.util.NoSuchElementException("Order not found"));
+        if (foundOrder.getStatus() == OrderStatus.CANCELLED) {
+            // redelivered StockReleased: no-op, no event
+            return foundOrder;
+        }
         OrderTransitions.ensureCanCancelOrder(foundOrder);
         ordersCheckoutServiceMapper.update(foundOrder, input);
         foundOrder.setStatus(OrderStatus.CANCELLED);
+        foundOrder.setCancelledAt(Instant.now(clock));
         var saved = orderRepository.save(foundOrder);
         // emit events
         eventPublisher.onOrderCancelled(eventsMapper.asOrderCancelled(saved));

@@ -23,4 +23,11 @@ public class OrderRepositoryInMemory extends InMemoryJpaRepository<Order, Long> 
 
         return next;
     }
+
+    @Override
+    public java.util.Optional<Order> findByOrderId(String orderId) {
+        return entities.values().stream()
+                .filter(o -> orderId.equals(o.getOrderId()))
+                .findFirst();
+    }
 }

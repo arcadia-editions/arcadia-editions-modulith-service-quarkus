@@ -2,6 +2,7 @@ package com.arcadiaeditions.fulfillment.shipping;
 
 import com.arcadiaeditions.fulfillment.shipping.domain.*;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Outbound repository port for the Fulfillment entity.
@@ -21,4 +22,7 @@ public interface FulfillmentRepository {
     List<Fulfillment> findAll();
 
     List<Fulfillment> findAll(int page, int size);
+
+    /** One Fulfillment per order (orderId is unique). */
+    Optional<Fulfillment> findByOrderId(String orderId);
 }

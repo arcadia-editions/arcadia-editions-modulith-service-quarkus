@@ -24,4 +24,9 @@ public class InventoryPositionRepositoryInMemory extends InMemoryJpaRepository<I
 
         return next;
     }
+
+    @Override
+    public java.util.Optional<InventoryPosition> findBySku(String sku) {
+        return entities.values().stream().filter(p -> sku.equals(p.getSku())).findFirst();
+    }
 }

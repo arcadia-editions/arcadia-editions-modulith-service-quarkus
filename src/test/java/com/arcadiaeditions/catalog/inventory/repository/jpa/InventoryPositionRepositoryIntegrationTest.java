@@ -28,6 +28,15 @@ public class InventoryPositionRepositoryIntegrationTest extends BaseRepositoryIn
     }
 
     @Test
+    void findBySkuTest() {
+        var found = inventoryPositionRepository.findBySku("SKU-001");
+        Assertions.assertTrue(found.isPresent());
+        Assertions.assertEquals("SKU-001", found.get().getSku());
+        Assertions.assertNotNull(found.get().getId());
+        Assertions.assertTrue(inventoryPositionRepository.findBySku("SKU-UNKNOWN").isEmpty());
+    }
+
+    @Test
     void findByIdTest() {
         var id = 1L;
         var inventoryPosition = inventoryPositionRepository.findById(id);

@@ -6,6 +6,7 @@ import com.arcadiaeditions.catalog.inventory.service.*;
 import com.arcadiaeditions.catalog.inventory.service.impl.*;
 import com.arcadiaeditions.catalog.inventory.service.impl.mappers.*;
 import com.arcadiaeditions.config.TestDataLoader;
+import java.time.Clock;
 import java.util.List;
 import org.mapstruct.factory.Mappers;
 
@@ -14,12 +15,30 @@ import org.mapstruct.factory.Mappers;
  */
 public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
 
+    private final Clock clock = com.arcadiaeditions.common.TestClock.fixed();
+
+    public Clock clock() {
+        return clock;
+    }
+
+    private final com.arcadiaeditions.payments.processing.config.ServicesInMemoryConfig paymentsContext =
+            new com.arcadiaeditions.payments.processing.config.ServicesInMemoryConfig();
+
+    /** The in-memory payments.processing context behind getPaymentStatus (called by expireReservation). */
+    public com.arcadiaeditions.payments.processing.config.ServicesInMemoryConfig paymentsContext() {
+        return paymentsContext;
+    }
+
     private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
     protected final InventoryService inventoryService = new InventoryServiceImpl(
             stockReservationRepository(),
+            inventoryPositionRepository(),
+            clock,
+            com.arcadiaeditions.common.TestFlowProperties.defaults(),
             Mappers.getMapper(InventoryServiceMapper.class),
             eventPublisher,
-            Mappers.getMapper(EventsMapper.class));
+            Mappers.getMapper(EventsMapper.class),
+            paymentsContext.paymentsProcessingService());
     protected final InventoryBackofficeService inventoryBackofficeService = new InventoryBackofficeServiceImpl(
             inventoryPositionRepository(),
             Mappers.getMapper(InventoryBackofficeServiceMapper.class),
@@ -51,6 +70,7 @@ public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
         inventoryPositionRepository().deleteAll();
         inventoryPositionRepository().saveAll(inventoryPositions);
         eventPublisher.getEvents().clear();
+        paymentsContext.reloadTestData();
     }
 
     public InMemoryEventPublisher eventPublisher() {

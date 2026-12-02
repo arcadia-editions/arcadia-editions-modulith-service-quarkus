@@ -71,4 +71,13 @@ public class OrderRepositoryImpl implements OrderRepository {
                 .setMaxResults(size)
                 .getResultList();
     }
+
+    @Override
+    public java.util.Optional<Order> findByOrderId(String orderId) {
+        return entityManager
+                .createQuery("from Order where orderId = :orderId", Order.class)
+                .setParameter("orderId", orderId)
+                .getResultStream()
+                .findFirst();
+    }
 }

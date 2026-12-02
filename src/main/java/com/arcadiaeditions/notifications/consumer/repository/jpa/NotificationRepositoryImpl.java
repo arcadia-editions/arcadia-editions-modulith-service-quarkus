@@ -6,6 +6,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * EntityManager implementation of the Notification repository port.
@@ -71,5 +72,15 @@ public class NotificationRepositoryImpl implements NotificationRepository {
                 .setFirstResult(page * size)
                 .setMaxResults(size)
                 .getResultList();
+    }
+
+    @Override
+    public Optional<Notification> findByOrderIdAndType(String orderId, NotificationType type) {
+        return entityManager
+                .createQuery("from Notification where orderId = :orderId and type = :type", Notification.class)
+                .setParameter("orderId", orderId)
+                .setParameter("type", type)
+                .getResultStream()
+                .findFirst();
     }
 }

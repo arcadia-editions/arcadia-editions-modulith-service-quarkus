@@ -16,6 +16,7 @@ public interface OrdersCheckoutServiceMapper {
     Order asOrder(CancelOrderInput input);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "cancellationReason", source = "reason")
     Order update(@MappingTarget Order entity, CancelOrderInput input);
     // StartOrderCheckoutInputnull-Order startOrderCheckout
 

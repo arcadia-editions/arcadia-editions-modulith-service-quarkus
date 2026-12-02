@@ -6,6 +6,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * EntityManager implementation of the Fulfillment repository port.
@@ -69,5 +70,14 @@ public class FulfillmentRepositoryImpl implements FulfillmentRepository {
                 .setFirstResult(page * size)
                 .setMaxResults(size)
                 .getResultList();
+    }
+
+    @Override
+    public Optional<Fulfillment> findByOrderId(String orderId) {
+        return entityManager
+                .createQuery("from Fulfillment where orderId = :orderId", Fulfillment.class)
+                .setParameter("orderId", orderId)
+                .getResultStream()
+                .findFirst();
     }
 }

@@ -72,4 +72,33 @@ public class StockReservationRepositoryImpl implements StockReservationRepositor
                 .setMaxResults(size)
                 .getResultList();
     }
+
+    @Override
+    public List<StockReservation> findByOrderId(String orderId) {
+        return entityManager
+                .createQuery("from StockReservation where orderId = :orderId order by id", StockReservation.class)
+                .setParameter("orderId", orderId)
+                .getResultList();
+    }
+
+    @Override
+    public List<StockReservation> findByOrderIdForUpdate(String orderId) {
+        return entityManager
+                .createQuery("from StockReservation where orderId = :orderId order by id", StockReservation.class)
+                .setParameter("orderId", orderId)
+                .setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+                .getResultList();
+    }
+
+    @Override
+    public List<StockReservation> findByStatusAndExpiresAtLessThanEqual(
+            ReservationStatus status, java.time.Instant expiresAt) {
+        return entityManager
+                .createQuery(
+                        "from StockReservation where status = :status and expiresAt <= :expiresAt order by orderId, id",
+                        StockReservation.class)
+                .setParameter("status", status)
+                .setParameter("expiresAt", expiresAt)
+                .getResultList();
+    }
 }

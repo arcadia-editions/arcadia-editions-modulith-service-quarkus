@@ -39,6 +39,20 @@ public class NotificationRepositoryIntegrationTest extends BaseRepositoryIntegra
     }
 
     @Test
+    void findByOrderIdAndTypeTest() {
+        // NOT-001: ORD-001 ORDER_CONFIRMATION; NOT-002: ORD-013 ORDER_CANCELLED (data.sql)
+        var found = notificationRepository.findByOrderIdAndType("ORD-001", NotificationType.ORDER_CONFIRMATION);
+        Assertions.assertTrue(found.isPresent());
+        Assertions.assertEquals("NOT-001", found.get().getNotificationId());
+        Assertions.assertTrue(notificationRepository
+                .findByOrderIdAndType("ORD-013", NotificationType.ORDER_CONFIRMATION)
+                .isEmpty());
+        Assertions.assertTrue(notificationRepository
+                .findByOrderIdAndType("ORD-999", NotificationType.ORDER_CONFIRMATION)
+                .isEmpty());
+    }
+
+    @Test
     void saveTest() {
         var notification = new Notification();
         notification.setNotificationId("");
@@ -67,6 +81,7 @@ public class NotificationRepositoryIntegrationTest extends BaseRepositoryIntegra
     @Test
     void updateTest() {
         var id = 1L;
+        var now = Instant.parse("2026-10-14T10:00:00Z");
         var notification = notificationRepository.findById(id);
         if (notification == null) {
             throw new java.util.NoSuchElementException("Notification not found with id: " + id);
@@ -81,12 +96,18 @@ public class NotificationRepositoryIntegrationTest extends BaseRepositoryIntegra
         notification.setSubject("");
         notification.setBody("");
         notification.setRecipient("");
-        notification.setCreatedAt(Instant.now());
-        notification.setSentAt(Instant.now());
-        notification.setFailedAt(Instant.now());
+        notification.setCreatedAt(now);
+        notification.setSentAt(now);
+        notification.setFailedAt(now);
         notification.setFailureReason("");
 
-        var updated = notificationRepository.save(notification);
+        notificationRepository.save(notification);
+        entityManager.flush();
+        entityManager.clear();
+        var updated = notificationRepository.findById(id);
+        if (updated == null) {
+            throw new java.util.NoSuchElementException("Notification not found with id: " + id);
+        }
         Assertions.assertEquals("", updated.getNotificationId());
         Assertions.assertEquals("", updated.getCustomerId());
         Assertions.assertEquals("", updated.getOrderId());
@@ -97,9 +118,9 @@ public class NotificationRepositoryIntegrationTest extends BaseRepositoryIntegra
         Assertions.assertEquals("", updated.getSubject());
         Assertions.assertEquals("", updated.getBody());
         Assertions.assertEquals("", updated.getRecipient());
-        Assertions.assertEquals(Instant.now(), updated.getCreatedAt());
-        Assertions.assertEquals(Instant.now(), updated.getSentAt());
-        Assertions.assertEquals(Instant.now(), updated.getFailedAt());
+        Assertions.assertEquals(now, updated.getCreatedAt());
+        Assertions.assertEquals(now, updated.getSentAt());
+        Assertions.assertEquals(now, updated.getFailedAt());
         Assertions.assertEquals("", updated.getFailureReason());
     }
 

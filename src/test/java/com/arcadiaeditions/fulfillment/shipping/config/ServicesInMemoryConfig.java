@@ -5,6 +5,7 @@ import com.arcadiaeditions.fulfillment.shipping.*;
 import com.arcadiaeditions.fulfillment.shipping.domain.*;
 import com.arcadiaeditions.fulfillment.shipping.events.*;
 import com.arcadiaeditions.fulfillment.shipping.mappers.*;
+import java.time.Clock;
 import java.util.List;
 import org.mapstruct.factory.Mappers;
 
@@ -13,15 +14,29 @@ import org.mapstruct.factory.Mappers;
  */
 public class ServicesInMemoryConfig extends RepositoriesInMemoryConfig {
 
+    private final Clock clock = com.arcadiaeditions.common.TestClock.fixed();
+
+    public Clock clock() {
+        return clock;
+    }
+
     private final InMemoryEventPublisher eventPublisher = new InMemoryEventPublisher();
+    private final FulfillmentDecision fulfillmentDecision =
+            new com.arcadiaeditions.fulfillment.shipping.provider.StandInFulfillmentDecision();
     protected final FulfillmentShippingService fulfillmentShippingService = new FulfillmentShippingServiceImpl(
             fulfillmentRepository(),
             Mappers.getMapper(FulfillmentShippingServiceMapper.class),
             eventPublisher,
-            Mappers.getMapper(EventsMapper.class));
+            Mappers.getMapper(EventsMapper.class),
+            fulfillmentDecision,
+            clock);
 
     public FulfillmentShippingService fulfillmentShippingService() {
         return fulfillmentShippingService;
+    }
+
+    public FulfillmentDecision fulfillmentDecision() {
+        return fulfillmentDecision;
     }
 
     static List<Fulfillment> _fulfillments;
