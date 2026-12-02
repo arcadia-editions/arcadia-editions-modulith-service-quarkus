@@ -45,7 +45,22 @@ public class PaymentsProcessingServiceTest {
     @Test
     void authorizePaymentTest() {
         // OrderCreated for an order with no Payment yet, non-trigger payment method: authorized
+        var before = paymentRepository.findAll().size();
         var payment = paymentsProcessingService.authorizePayment(authorizeInput("ORD-100", "pm_ok"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(before + 1, paymentRepository.findAll().size());
+        org.junit.jupiter.api.Assertions.assertNotEquals(1L, payment.getId());
+        var pay001 = paymentRepository.findById(1L);
+        org.junit.jupiter.api.Assertions.assertNotNull(pay001);
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-001", pay001.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-001", pay001.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals("PM-001", pay001.getPaymentMethodId());
+        org.junit.jupiter.api.Assertions.assertEquals("customer@example.com", pay001.getCustomerEmail());
+        org.junit.jupiter.api.Assertions.assertEquals(0, new java.math.BigDecimal("49.99").compareTo(pay001.getAmount()));
+        org.junit.jupiter.api.Assertions.assertEquals("EUR", pay001.getCurrency());
+        org.junit.jupiter.api.Assertions.assertEquals(PaymentStatus.CAPTURED, pay001.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals("STANDIN-ORD-001", pay001.getProviderReference());
+        org.junit.jupiter.api.Assertions.assertEquals(1, pay001.getAttemptCount());
 
         var saved = paymentRepository.findAll().stream()
                 .filter(p -> "ORD-100".equals(p.getOrderId()))

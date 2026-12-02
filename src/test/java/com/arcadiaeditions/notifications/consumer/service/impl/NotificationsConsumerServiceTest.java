@@ -40,9 +40,26 @@ public class NotificationsConsumerServiceTest {
     @Test
     void sendOrderConfirmationTest() {
         // ORD-006 (data.sql): no Notification yet; PaymentCaptured delivered, deliverable recipient -> sent
-        // (no total-count assertion: the in-memory twin's newId() starts at 1 and reuses fixture ids)
+        var before = notificationRepository.findAll().size();
         var notification = notificationsConsumerService.sendOrderConfirmation(
                 confirmationInput("ORD-006", "CUST-006", "customer006@example.com"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(before + 1, notificationRepository.findAll().size());
+        var not001 = notificationRepository.findById(1L);
+        org.junit.jupiter.api.Assertions.assertNotNull(not001);
+        org.junit.jupiter.api.Assertions.assertEquals("NOT-001", not001.getNotificationId());
+        org.junit.jupiter.api.Assertions.assertEquals("ORD-001", not001.getOrderId());
+        org.junit.jupiter.api.Assertions.assertEquals("CUST-001", not001.getCustomerId());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationType.ORDER_CONFIRMATION, not001.getType());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationStatus.SENT, not001.getStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(NotificationChannel.EMAIL, not001.getChannel());
+        org.junit.jupiter.api.Assertions.assertEquals("Order confirmed", not001.getSubject());
+        org.junit.jupiter.api.Assertions.assertEquals("Your order ORD-001 is confirmed.", not001.getBody());
+        org.junit.jupiter.api.Assertions.assertEquals("customer@example.com", not001.getRecipient());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-09-26T13:06:40Z"), not001.getCreatedAt());
+        org.junit.jupiter.api.Assertions.assertEquals(Instant.parse("2026-09-26T13:07:00Z"), not001.getSentAt());
+        org.junit.jupiter.api.Assertions.assertNull(not001.getFailedAt());
+        org.junit.jupiter.api.Assertions.assertNull(not001.getFailureReason());
 
         var saved = notificationRepository.findAll().stream()
                 .filter(n -> "ORD-006".equals(n.getOrderId()))
